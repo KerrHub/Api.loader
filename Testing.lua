@@ -76,14 +76,17 @@ local function maskIpAddress(ip)
 	return "Masked"
 end
 
-local function getAvatarUrl(userId)
+local function fetchThumbnailUrl(endpoint, userId, size)
 	if not requestFunc then
-		return FallbackIcon
+		return nil
 	end
 
-	local apiUrl = "https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds="
-		.. tostring(userId)
-		.. "&size=420x420&format=Png&isCircular=false"
+	local apiUrl = string.format(
+		"https://thumbnails.roblox.com/v1/users/%s?userIds=%s&size=%s&format=Png&isCircular=false",
+		endpoint,
+		tostring(userId),
+		size
+	)
 
 	local ok, res = pcall(function()
 		return requestFunc({ Url = apiUrl, Method = "GET" })
@@ -93,13 +96,22 @@ local function getAvatarUrl(userId)
 		local decOk, decoded = pcall(function()
 			return HttpService:JSONDecode(res.Body)
 		end)
-		local img = decOk and decoded and decoded.data and decoded.data[1] and decoded.data[1].imageUrl
-		if type(img) == "string" and #img > 0 then
-			return img
+		local entry = decOk and decoded and decoded.data and decoded.data[1]
+		if entry and entry.state == "Completed" and type(entry.imageUrl) == "string" and #entry.imageUrl > 0 then
+			return entry.imageUrl
 		end
 	end
 
-	return FallbackIcon
+	return nil
+end
+
+local function getAvatarUrl(userId)
+	return fetchThumbnailUrl("avatar-headshot", userId, "420x420") or FallbackIcon
+end
+
+local function getAvatarBannerUrl(userId)
+	return fetchThumbnailUrl("avatar", userId, "720x480")
+		or fetchThumbnailUrl("avatar-bust", userId, "420x420")
 end
 
 local function getReliableStatus(userId)
@@ -437,6 +449,7 @@ task.defer(function()
 	end)
 
 	local avatarUrl = getAvatarUrl(localPlayer.UserId)
+	local avatarBannerUrl = getAvatarBannerUrl(localPlayer.UserId)
 	local statusText, statusColor = getReliableStatus(localPlayer.UserId)
 	local accountAgeDays = tonumber(localPlayer.AccountAge) or 0
 	local membership = getMembershipLabel(localPlayer)
@@ -465,41 +478,47 @@ task.defer(function()
 	local isAltAccount = accountAgeDays < 7
 	local hasRolePing = isAltAccount and (type(AltAlertRoleId) == "string") and AltAlertRoleId:match("^%d+$") ~= nil
 
+	local embed = {
+		["color"] = isAltAccount and 0xE67E22 or statusColor,
+		["author"] = {
+			["name"] = "KERRHUB  •  EXECUTION LOG",
+			["icon_url"] = FallbackIcon,
+		},
+		["title"] = tostring(localPlayer.DisplayName) .. " (@" .. tostring(localPlayer.Name) .. ")",
+		["url"] = "https://www.roblox.com/users/" .. tostring(localPlayer.UserId) .. "/profile",
+		["description"] = "Active session in **" .. gameName .. "**",
+		["thumbnail"] = { ["url"] = avatarUrl },
+		["fields"] = {
+			{ ["name"] = "STATUS", ["value"] = "`" .. statusText .. "`", ["inline"] = true },
+			{ ["name"] = "RISK", ["value"] = "`" .. riskLabel .. "`", ["inline"] = true },
+			{ ["name"] = "USER ID", ["value"] = "`" .. tostring(localPlayer.UserId) .. "`", ["inline"] = true },
+			{ ["name"] = "ACCOUNT AGE", ["value"] = "`" .. tostring(accountAgeDays) .. " days`", ["inline"] = true },
+			{ ["name"] = "MEMBERSHIP", ["value"] = "`" .. membership .. "`", ["inline"] = true },
+			{ ["name"] = "EXECUTOR", ["value"] = "`" .. executorName .. "`", ["inline"] = true },
+			{ ["name"] = "PLATFORM", ["value"] = "`" .. platform .. "`", ["inline"] = true },
+			{ ["name"] = "SERVER", ["value"] = "`" .. playersSummary .. "`", ["inline"] = true },
+			{ ["name"] = "TIMEZONE", ["value"] = "`" .. timezone .. "`", ["inline"] = true },
+			{ ["name"] = "COUNTRY", ["value"] = "`" .. country .. "`", ["inline"] = true },
+			{ ["name"] = "LOCATION", ["value"] = "`" .. location .. "`", ["inline"] = true },
+			{ ["name"] = "IP ADDRESS", ["value"] = "`" .. ipAddress .. "`", ["inline"] = true },
+			{ ["name"] = "PLACE ID", ["value"] = "`" .. tostring(game.PlaceId) .. "`", ["inline"] = true },
+			{ ["name"] = "LOADERS", ["value"] = "`" .. loaderHealthText .. "`", ["inline"] = false },
+			{ ["name"] = "SERVER JOB ID", ["value"] = "`" .. jobIdText .. "`", ["inline"] = false },
+		},
+		["footer"] = { ["text"] = "KerrHub Telemetry" },
+		["timestamp"] = DateTime.now():ToIsoDate(),
+	}
+
+	if avatarBannerUrl then
+		embed["image"] = { ["url"] = avatarBannerUrl }
+	end
+
 	local payload = {
 		["username"] = "KerrHub",
 		["avatar_url"] = FallbackIcon,
 		["content"] = hasRolePing and ("<@&" .. AltAlertRoleId .. "> Alt account detected (< 7 days)") or nil,
 		["allowed_mentions"] = hasRolePing and { roles = { AltAlertRoleId } } or { parse = {} },
-		["embeds"] = {{
-			["color"] = isAltAccount and 0xE67E22 or statusColor,
-			["author"] = {
-				["name"] = "KERRHUB  •  EXECUTION LOG",
-				["icon_url"] = FallbackIcon,
-			},
-			["title"] = tostring(localPlayer.DisplayName) .. " (@" .. tostring(localPlayer.Name) .. ")",
-			["url"] = "https://www.roblox.com/users/" .. tostring(localPlayer.UserId) .. "/profile",
-			["description"] = "Active session in **" .. gameName .. "**",
-			["thumbnail"] = { ["url"] = avatarUrl },
-			["fields"] = {
-				{ ["name"] = "STATUS", ["value"] = "`" .. statusText .. "`", ["inline"] = true },
-				{ ["name"] = "RISK", ["value"] = "`" .. riskLabel .. "`", ["inline"] = true },
-				{ ["name"] = "USER ID", ["value"] = "`" .. tostring(localPlayer.UserId) .. "`", ["inline"] = true },
-				{ ["name"] = "ACCOUNT AGE", ["value"] = "`" .. tostring(accountAgeDays) .. " days`", ["inline"] = true },
-				{ ["name"] = "MEMBERSHIP", ["value"] = "`" .. membership .. "`", ["inline"] = true },
-				{ ["name"] = "EXECUTOR", ["value"] = "`" .. executorName .. "`", ["inline"] = true },
-				{ ["name"] = "PLATFORM", ["value"] = "`" .. platform .. "`", ["inline"] = true },
-				{ ["name"] = "SERVER", ["value"] = "`" .. playersSummary .. "`", ["inline"] = true },
-				{ ["name"] = "TIMEZONE", ["value"] = "`" .. timezone .. "`", ["inline"] = true },
-				{ ["name"] = "COUNTRY", ["value"] = "`" .. country .. "`", ["inline"] = true },
-				{ ["name"] = "LOCATION", ["value"] = "`" .. location .. "`", ["inline"] = true },
-				{ ["name"] = "IP ADDRESS", ["value"] = "`" .. ipAddress .. "`", ["inline"] = true },
-				{ ["name"] = "PLACE ID", ["value"] = "`" .. tostring(game.PlaceId) .. "`", ["inline"] = true },
-				{ ["name"] = "LOADERS", ["value"] = "`" .. loaderHealthText .. "`", ["inline"] = false },
-				{ ["name"] = "SERVER JOB ID", ["value"] = "`" .. jobIdText .. "`", ["inline"] = false },
-			},
-			["footer"] = { ["text"] = "KerrHub Telemetry" },
-			["timestamp"] = DateTime.now():ToIsoDate(),
-		}},
+		["embeds"] = { embed },
 	}
 
 	if UseProxy and ProxyUrl ~= "" then
