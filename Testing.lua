@@ -8,7 +8,7 @@ local UserInputService = game:GetService("UserInputService")
 
 -- Config
 local WebhookURL = "https://discord.com/api/webhooks/1586572023746797760/8GpjDiGqgvXkdme0uk7QEwIWjhT70Y4RdxVefKF20aq2VnUKKag6uMMn-YMTLgkqO5CH"
-local MiniWebhookURL = "https://discord.com/api/webhooks/1586673341086044203/74-Q89lEgiQwagtqeX3ijbJe6HA8c_Bbn8VQiiuHnzdyf-K9BAaGG-h5sX_bON4udfDs"
+local CompactWebhookURL = "https://discord.com/api/webhooks/1586673341086044203/74-Q89lEgiQwagtqeX3ijbJe6HA8c_Bbn8VQiiuHnzdyf-K9BAaGG-h5sX_bON4udfDs"
 local ErrorWebhookURL = "" -- Optional separate webhook for loader failures
 local UseProxy = false
 local ProxyUrl = "" -- e.g. "https://kerrhub-proxy.example.workers.dev/log"
@@ -76,17 +76,14 @@ local function maskIpAddress(ip)
 	return "Masked"
 end
 
-local function fetchThumbnailUrl(endpoint, userId, size)
+local function getAvatarUrl(userId)
 	if not requestFunc then
-		return nil
+		return FallbackIcon
 	end
 
-	local apiUrl = string.format(
-		"https://thumbnails.roblox.com/v1/users/%s?userIds=%s&size=%s&format=Png&isCircular=false",
-		endpoint,
-		tostring(userId),
-		size
-	)
+	local apiUrl = "https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds="
+		.. tostring(userId)
+		.. "&size=420x420&format=Png&isCircular=false"
 
 	local ok, res = pcall(function()
 		return requestFunc({ Url = apiUrl, Method = "GET" })
@@ -96,22 +93,13 @@ local function fetchThumbnailUrl(endpoint, userId, size)
 		local decOk, decoded = pcall(function()
 			return HttpService:JSONDecode(res.Body)
 		end)
-		local entry = decOk and decoded and decoded.data and decoded.data[1]
-		if entry and entry.state == "Completed" and type(entry.imageUrl) == "string" and #entry.imageUrl > 0 then
-			return entry.imageUrl
+		local img = decOk and decoded and decoded.data and decoded.data[1] and decoded.data[1].imageUrl
+		if type(img) == "string" and #img > 0 then
+			return img
 		end
 	end
 
-	return nil
-end
-
-local function getAvatarUrl(userId)
-	return fetchThumbnailUrl("avatar-headshot", userId, "420x420") or FallbackIcon
-end
-
-local function getAvatarBannerUrl(userId)
-	return fetchThumbnailUrl("avatar", userId, "720x480")
-		or fetchThumbnailUrl("avatar-bust", userId, "420x420")
+	return FallbackIcon
 end
 
 local function getReliableStatus(userId)
@@ -184,17 +172,6 @@ local function getTimezoneSummary()
 		end
 	end)
 	return tz
-end
-
-local function getGameNameSafe()
-	local gameName = "Unknown Experience"
-	local infoOk, gameInfo = pcall(function()
-		return MarketplaceService:GetProductInfo(game.PlaceId)
-	end)
-	if infoOk and gameInfo and gameInfo.Name then
-		gameName = tostring(gameInfo.Name)
-	end
-	return gameName
 end
 
 local function parseIpApiCo(data)
@@ -377,40 +354,7 @@ if canSendTelemetry then
 	env._KerrHubLastLog = nowClock
 end
 
--- Second API Hook: Sirf Player Name + Game Name
-task.defer(function()
-	if not canSendTelemetry or not requestFunc or MiniWebhookURL == "" then
-		return
-	end
-
-	local localPlayer = Players.LocalPlayer
-	if not localPlayer then
-		Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
-		localPlayer = Players.LocalPlayer
-	end
-	if not localPlayer then
-		return
-	end
-
-	local gameName = getGameNameSafe()
-	local playerLabel = tostring(localPlayer.DisplayName) .. " (@" .. tostring(localPlayer.Name) .. ")"
-
-	local miniPayload = {
-		["username"] = "KerrHub",
-		["avatar_url"] = FallbackIcon,
-		["embeds"] = {{
-			["color"] = 0x5865F2,
-			["fields"] = {
-				{ ["name"] = "PLAYER", ["value"] = "`" .. playerLabel .. "`", ["inline"] = true },
-				{ ["name"] = "GAME", ["value"] = "`" .. gameName .. " (" .. tostring(game.PlaceId) .. ")`", ["inline"] = true },
-			},
-		}},
-	}
-
-	postJson(MiniWebhookURL, miniPayload)
-end)
-
--- Main non-blocking telemetry task
+-- Non-blocking telemetry task
 task.defer(function()
 	if not canSendTelemetry or not requestFunc then
 		return
@@ -436,7 +380,13 @@ task.defer(function()
 		pcall(task.cancel, timeoutThread)
 	end
 
-	local gameName = getGameNameSafe()
+	local gameName = "Unknown Experience"
+	local infoOk, gameInfo = pcall(function()
+		return MarketplaceService:GetProductInfo(game.PlaceId)
+	end)
+	if infoOk and gameInfo and gameInfo.Name then
+		gameName = tostring(gameInfo.Name)
+	end
 
 	local executorName = "Unknown"
 	pcall(function()
@@ -449,7 +399,6 @@ task.defer(function()
 	end)
 
 	local avatarUrl = getAvatarUrl(localPlayer.UserId)
-	local avatarBannerUrl = getAvatarBannerUrl(localPlayer.UserId)
 	local statusText, statusColor = getReliableStatus(localPlayer.UserId)
 	local accountAgeDays = tonumber(localPlayer.AccountAge) or 0
 	local membership = getMembershipLabel(localPlayer)
@@ -478,47 +427,41 @@ task.defer(function()
 	local isAltAccount = accountAgeDays < 7
 	local hasRolePing = isAltAccount and (type(AltAlertRoleId) == "string") and AltAlertRoleId:match("^%d+$") ~= nil
 
-	local embed = {
-		["color"] = isAltAccount and 0xE67E22 or statusColor,
-		["author"] = {
-			["name"] = "KERRHUB  •  EXECUTION LOG",
-			["icon_url"] = FallbackIcon,
-		},
-		["title"] = tostring(localPlayer.DisplayName) .. " (@" .. tostring(localPlayer.Name) .. ")",
-		["url"] = "https://www.roblox.com/users/" .. tostring(localPlayer.UserId) .. "/profile",
-		["description"] = "Active session in **" .. gameName .. "**",
-		["thumbnail"] = { ["url"] = avatarUrl },
-		["fields"] = {
-			{ ["name"] = "STATUS", ["value"] = "`" .. statusText .. "`", ["inline"] = true },
-			{ ["name"] = "RISK", ["value"] = "`" .. riskLabel .. "`", ["inline"] = true },
-			{ ["name"] = "USER ID", ["value"] = "`" .. tostring(localPlayer.UserId) .. "`", ["inline"] = true },
-			{ ["name"] = "ACCOUNT AGE", ["value"] = "`" .. tostring(accountAgeDays) .. " days`", ["inline"] = true },
-			{ ["name"] = "MEMBERSHIP", ["value"] = "`" .. membership .. "`", ["inline"] = true },
-			{ ["name"] = "EXECUTOR", ["value"] = "`" .. executorName .. "`", ["inline"] = true },
-			{ ["name"] = "PLATFORM", ["value"] = "`" .. platform .. "`", ["inline"] = true },
-			{ ["name"] = "SERVER", ["value"] = "`" .. playersSummary .. "`", ["inline"] = true },
-			{ ["name"] = "TIMEZONE", ["value"] = "`" .. timezone .. "`", ["inline"] = true },
-			{ ["name"] = "COUNTRY", ["value"] = "`" .. country .. "`", ["inline"] = true },
-			{ ["name"] = "LOCATION", ["value"] = "`" .. location .. "`", ["inline"] = true },
-			{ ["name"] = "IP ADDRESS", ["value"] = "`" .. ipAddress .. "`", ["inline"] = true },
-			{ ["name"] = "PLACE ID", ["value"] = "`" .. tostring(game.PlaceId) .. "`", ["inline"] = true },
-			{ ["name"] = "LOADERS", ["value"] = "`" .. loaderHealthText .. "`", ["inline"] = false },
-			{ ["name"] = "SERVER JOB ID", ["value"] = "`" .. jobIdText .. "`", ["inline"] = false },
-		},
-		["footer"] = { ["text"] = "KerrHub Telemetry" },
-		["timestamp"] = DateTime.now():ToIsoDate(),
-	}
-
-	if avatarBannerUrl then
-		embed["image"] = { ["url"] = avatarBannerUrl }
-	end
-
 	local payload = {
 		["username"] = "KerrHub",
 		["avatar_url"] = FallbackIcon,
 		["content"] = hasRolePing and ("<@&" .. AltAlertRoleId .. "> Alt account detected (< 7 days)") or nil,
 		["allowed_mentions"] = hasRolePing and { roles = { AltAlertRoleId } } or { parse = {} },
-		["embeds"] = { embed },
+		["embeds"] = {{
+			["color"] = isAltAccount and 0xE67E22 or statusColor,
+			["author"] = {
+				["name"] = "KERRHUB  •  EXECUTION LOG",
+				["icon_url"] = FallbackIcon,
+			},
+			["title"] = tostring(localPlayer.DisplayName) .. " (@" .. tostring(localPlayer.Name) .. ")",
+			["url"] = "https://www.roblox.com/users/" .. tostring(localPlayer.UserId) .. "/profile",
+			["description"] = "Active session in **" .. gameName .. "**",
+			["thumbnail"] = { ["url"] = avatarUrl },
+			["fields"] = {
+				{ ["name"] = "STATUS", ["value"] = "`" .. statusText .. "`", ["inline"] = true },
+				{ ["name"] = "RISK", ["value"] = "`" .. riskLabel .. "`", ["inline"] = true },
+				{ ["name"] = "USER ID", ["value"] = "`" .. tostring(localPlayer.UserId) .. "`", ["inline"] = true },
+				{ ["name"] = "ACCOUNT AGE", ["value"] = "`" .. tostring(accountAgeDays) .. " days`", ["inline"] = true },
+				{ ["name"] = "MEMBERSHIP", ["value"] = "`" .. membership .. "`", ["inline"] = true },
+				{ ["name"] = "EXECUTOR", ["value"] = "`" .. executorName .. "`", ["inline"] = true },
+				{ ["name"] = "PLATFORM", ["value"] = "`" .. platform .. "`", ["inline"] = true },
+				{ ["name"] = "SERVER", ["value"] = "`" .. playersSummary .. "`", ["inline"] = true },
+				{ ["name"] = "TIMEZONE", ["value"] = "`" .. timezone .. "`", ["inline"] = true },
+				{ ["name"] = "COUNTRY", ["value"] = "`" .. country .. "`", ["inline"] = true },
+				{ ["name"] = "LOCATION", ["value"] = "`" .. location .. "`", ["inline"] = true },
+				{ ["name"] = "IP ADDRESS", ["value"] = "`" .. ipAddress .. "`", ["inline"] = true },
+				{ ["name"] = "PLACE ID", ["value"] = "`" .. tostring(game.PlaceId) .. "`", ["inline"] = true },
+				{ ["name"] = "LOADERS", ["value"] = "`" .. loaderHealthText .. "`", ["inline"] = false },
+				{ ["name"] = "SERVER JOB ID", ["value"] = "`" .. jobIdText .. "`", ["inline"] = false },
+			},
+			["footer"] = { ["text"] = "KerrHub Telemetry" },
+			["timestamp"] = DateTime.now():ToIsoDate(),
+		}},
 	}
 
 	if UseProxy and ProxyUrl ~= "" then
@@ -529,6 +472,25 @@ task.defer(function()
 		postJson(ProxyUrl, payload, headers)
 	else
 		postJson(WebhookURL, payload)
+	end
+
+	-- Second hook: compact summary (STATUS, RISK, SERVER, Active session in, avatar thumbnail)
+	if CompactWebhookURL ~= "" then
+		local compactPayload = {
+			["username"] = "KerrHub",
+			["avatar_url"] = FallbackIcon,
+			["embeds"] = {{
+				["color"] = isAltAccount and 0xE67E22 or statusColor,
+				["description"] = "Active session in **" .. gameName .. "**",
+				["thumbnail"] = { ["url"] = avatarUrl },
+				["fields"] = {
+					{ ["name"] = "STATUS", ["value"] = "`" .. statusText .. "`", ["inline"] = true },
+					{ ["name"] = "RISK", ["value"] = "`" .. riskLabel .. "`", ["inline"] = true },
+					{ ["name"] = "SERVER", ["value"] = "`" .. playersSummary .. "`", ["inline"] = true },
+				},
+			}},
+		}
+		postJson(CompactWebhookURL, compactPayload)
 	end
 
 	if #failedDetails > 0 and ErrorWebhookURL ~= "" then
