@@ -1,19 +1,22 @@
--- Prevent accidental double-execution spikes
+-- KerrHub Telemetry + Dual-Loader Wrapper (Non-blocking, zero-stutter)
 local env = (type(getgenv) == "function" and getgenv()) or _G
-if env._KerrHubBooted then
-	return
-end
-env._KerrHubBooted = true
 
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local MarketplaceService = game:GetService("MarketplaceService")
 local UserInputService = game:GetService("UserInputService")
 
+-- Config
 local WebhookURL = "https://discord.com/api/webhooks/1586572023746797760/8GpjDiGqgvXkdme0uk7QEwIWjhT70Y4RdxVefKF20aq2VnUKKag6uMMn-YMTLgkqO5CH"
+local ErrorWebhookURL = "" -- Optional separate webhook for loader failures
+local UseProxy = false
+local ProxyUrl = "" -- e.g. "https://kerrhub-proxy.example.workers.dev/log"
+local ProxySecret = "" -- Sent as X-KerrHub-Key when UseProxy = true
+
 local FallbackIcon = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png"
-local MaskIp = true -- Set to false to log the full IP address
-local AltAlertRoleId = "" -- Optional: Discord Role ID to ping when AccountAge < 7 days
+local MaskIp = true
+local AltAlertRoleId = "" -- Optional Discord Role ID when AccountAge < 7
+local LogCooldownSeconds = 300 -- 5 min cooldown to prevent accidental spam
 
 local Loaders = {
 	{
@@ -45,7 +48,7 @@ local function safeHttpGet(url)
 		local ok, res = pcall(function()
 			return requestFunc({ Url = url, Method = "GET" })
 		end)
-		if ok and res and (res.StatusCode == 200 or res.StatusCode == nil) and type(res.Body) == "string" then
+		if ok and res and (res.StatusCode == 200 or res.StatusCode == nil) and type(res.Body) == "string" and #res.Body > 0 then
 			return res.Body
 		end
 	end
@@ -57,13 +60,11 @@ local function maskIpAddress(ip)
 		return "N/A"
 	end
 
-	-- IPv4 mask: 1.2.3.4 -> 1.2.3.xxx
 	local a, b, c = ip:match("^(%d+)%.(%d+)%.(%d+)%.%d+$")
 	if a and b and c then
 		return string.format("%s.%s.%s.xxx", a, b, c)
 	end
 
-	-- IPv6 mask: keep first two segments
 	if ip:find(":", 1, true) then
 		local prefix = ip:match("^([^:]+:[^:]+):")
 		if prefix then
@@ -157,10 +158,23 @@ local function getMembershipLabel(player)
 	return label
 end
 
+local function getTimezoneSummary()
+	local tz = "UTC"
+	pcall(function()
+		local abbr = os.date("%Z")
+		local offset = os.date("%z")
+		if type(abbr) == "string" and #abbr > 0 then
+			tz = abbr
+		end
+		if type(offset) == "string" and #offset > 0 then
+			tz = tz .. " (" .. offset .. ")"
+		end
+	end)
+	return tz
+end
+
 local function parseIpApiCo(data)
-	if type(data) ~= "table" then
-		return nil
-	end
+	if type(data) ~= "table" then return nil end
 	local ip = (type(data.ip) == "string" and #data.ip > 0) and data.ip or nil
 	local country = nil
 	if type(data.country_name) == "string" and #data.country_name > 0 then
@@ -172,16 +186,16 @@ local function parseIpApiCo(data)
 	if type(data.city) == "string" and #data.city > 0 then table.insert(parts, data.city) end
 	if type(data.region) == "string" and #data.region > 0 then table.insert(parts, data.region) end
 	local location = (#parts > 0) and table.concat(parts, ", ") or nil
-	if not ip and not country and not location then
-		return nil
+	local flagged = false
+	if type(data.org) == "string" and data.org:lower():match("vpn|proxy|hosting|cloud|datacenter") then
+		flagged = true
 	end
-	return country, location, ip
+	if not ip and not country and not location then return nil end
+	return country, location, ip, flagged
 end
 
 local function parseIpWhoIs(data)
-	if type(data) ~= "table" or data.success == false then
-		return nil
-	end
+	if type(data) ~= "table" or data.success == false then return nil end
 	local ip = (type(data.ip) == "string" and #data.ip > 0) and data.ip or nil
 	local country = nil
 	if type(data.country) == "string" and #data.country > 0 then
@@ -193,16 +207,16 @@ local function parseIpWhoIs(data)
 	if type(data.city) == "string" and #data.city > 0 then table.insert(parts, data.city) end
 	if type(data.region) == "string" and #data.region > 0 then table.insert(parts, data.region) end
 	local location = (#parts > 0) and table.concat(parts, ", ") or nil
-	if not ip and not country and not location then
-		return nil
+	local flagged = false
+	if type(data.security) == "table" and (data.security.vpn or data.security.proxy or data.security.hosting) then
+		flagged = true
 	end
-	return country, location, ip
+	if not ip and not country and not location then return nil end
+	return country, location, ip, flagged
 end
 
 local function parseIpApiCom(data)
-	if type(data) ~= "table" or data.status ~= "success" then
-		return nil
-	end
+	if type(data) ~= "table" or data.status ~= "success" then return nil end
 	local ip = (type(data.query) == "string" and #data.query > 0) and data.query or nil
 	local country = nil
 	if type(data.country) == "string" and #data.country > 0 then
@@ -214,19 +228,16 @@ local function parseIpApiCom(data)
 	if type(data.city) == "string" and #data.city > 0 then table.insert(parts, data.city) end
 	if type(data.regionName) == "string" and #data.regionName > 0 then table.insert(parts, data.regionName) end
 	local location = (#parts > 0) and table.concat(parts, ", ") or nil
-	if not ip and not country and not location then
-		return nil
-	end
-	return country, location, ip
+	local flagged = (data.proxy == true) or (data.hosting == true)
+	if not ip and not country and not location then return nil end
+	return country, location, ip, flagged
 end
 
 local function getNetworkInfo()
-	local ipAddress = "N/A"
-	local country = "N/A"
-	local location = "N/A"
-
+	local ipAddress, country, location = "N/A", "N/A", "N/A"
+	local flagged = false
 	if not requestFunc then
-		return country, location, ipAddress
+		return country, location, ipAddress, flagged
 	end
 
 	local providers = {
@@ -249,11 +260,12 @@ local function getNetworkInfo()
 				return HttpService:JSONDecode(res.Body)
 			end)
 			if decOk then
-				local c, l, ip = provider.parser(data)
+				local c, l, ip, f = provider.parser(data)
 				if c or l or ip then
 					country = c or "N/A"
 					location = l or "N/A"
 					ipAddress = ip or "N/A"
+					flagged = f == true
 					break
 				end
 			end
@@ -263,19 +275,108 @@ local function getNetworkInfo()
 	if MaskIp then
 		ipAddress = maskIpAddress(ipAddress)
 	end
-
-	return country, location, ipAddress
+	return country, location, ipAddress, flagged
 end
 
--- Non-blocking telemetry task (runs off the render frame)
+local function computeRiskLabel(accountAgeDays, executorName, netFlagged)
+	local score = 0
+	if accountAgeDays < 7 then score += 2 end
+	if executorName == "Unknown" then score += 1 end
+	if netFlagged then score += 1 end
+
+	if score >= 3 then return "High" end
+	if score >= 1 then return "Medium" end
+	return "Low"
+end
+
+local function postJson(url, payload, extraHeaders)
+	if not requestFunc or type(url) ~= "string" or url == "" then
+		return
+	end
+	local headers = { ["Content-Type"] = "application/json" }
+	if type(extraHeaders) == "table" then
+		for k, v in pairs(extraHeaders) do
+			headers[k] = v
+		end
+	end
+	pcall(function()
+		requestFunc({
+			Url = url,
+			Method = "POST",
+			Headers = headers,
+			Body = HttpService:JSONEncode(payload),
+		})
+	end)
+end
+
+-- Track loader health concurrently
+local loaderResults = {}
+local remainingLoaders = #Loaders
+local loaderDoneEvent = Instance.new("BindableEvent")
+
+for i, entry in ipairs(Loaders) do
+	task.defer(function()
+		local ok, err = pcall(function()
+			local body = safeHttpGet(entry.Url)
+			if not body then
+				error("empty or failed response")
+			end
+			local fn = loadstring(body)
+			if type(fn) ~= "function" then
+				error("loadstring returned non-function")
+			end
+			fn()
+		end)
+
+		loaderResults[i] = {
+			name = entry.Name,
+			ok = ok,
+			err = ok and nil or tostring(err),
+		}
+
+		if not ok then
+			warn("[KerrHub] " .. entry.Name .. " failed:", tostring(err))
+		end
+
+		remainingLoaders -= 1
+		if remainingLoaders <= 0 then
+			loaderDoneEvent:Fire()
+		end
+	end)
+end
+
+-- Cooldown check for telemetry dispatch
+local nowClock = os.clock()
+local lastLogClock = tonumber(env._KerrHubLastLog) or -math.huge
+local canSendTelemetry = (nowClock - lastLogClock) >= LogCooldownSeconds
+if canSendTelemetry then
+	env._KerrHubLastLog = nowClock
+end
+
+-- Non-blocking telemetry task
 task.defer(function()
+	if not canSendTelemetry or not requestFunc then
+		return
+	end
+
 	local localPlayer = Players.LocalPlayer
 	if not localPlayer then
 		Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
 		localPlayer = Players.LocalPlayer
 	end
-	if not localPlayer or not requestFunc then
+	if not localPlayer then
 		return
+	end
+
+	-- Wait briefly for loader health without delaying UI startup
+	if remainingLoaders > 0 then
+		local timeoutThread = task.delay(6, function()
+			if remainingLoaders > 0 then
+				loaderDoneEvent:Fire()
+			end
+		end)
+		loaderDoneEvent.Event:Wait()
+		pcall(task.cancel, timeoutThread)
 	end
 
 	local gameName = "Unknown Experience"
@@ -301,8 +402,26 @@ task.defer(function()
 	local accountAgeDays = tonumber(localPlayer.AccountAge) or 0
 	local membership = getMembershipLabel(localPlayer)
 	local platform = getPlatformName()
-	local country, location, ipAddress = getNetworkInfo()
+	local timezone = getTimezoneSummary()
+	local playersSummary = tostring(#Players:GetPlayers()) .. "/" .. tostring(tonumber(Players.MaxPlayers) or 0)
+	local country, location, ipAddress, netFlagged = getNetworkInfo()
+	local riskLabel = computeRiskLabel(accountAgeDays, executorName, netFlagged)
 	local jobIdText = (type(game.JobId) == "string" and #game.JobId > 0) and game.JobId or "Private / Studio"
+
+	local statusParts = {}
+	local failedDetails = {}
+	for i, entry in ipairs(Loaders) do
+		local res = loaderResults[i]
+		if not res then
+			table.insert(statusParts, entry.Name .. ": PENDING")
+		elseif res.ok then
+			table.insert(statusParts, entry.Name .. ": OK")
+		else
+			table.insert(statusParts, entry.Name .. ": FAIL")
+			table.insert(failedDetails, entry.Name .. " -> " .. tostring(res.err))
+		end
+	end
+	local loaderHealthText = table.concat(statusParts, " | ")
 
 	local isAltAccount = accountAgeDays < 7
 	local hasRolePing = isAltAccount and (type(AltAlertRoleId) == "string") and AltAlertRoleId:match("^%d+$") ~= nil
@@ -324,15 +443,19 @@ task.defer(function()
 			["thumbnail"] = { ["url"] = avatarUrl },
 			["fields"] = {
 				{ ["name"] = "STATUS", ["value"] = "`" .. statusText .. "`", ["inline"] = true },
+				{ ["name"] = "RISK", ["value"] = "`" .. riskLabel .. "`", ["inline"] = true },
 				{ ["name"] = "USER ID", ["value"] = "`" .. tostring(localPlayer.UserId) .. "`", ["inline"] = true },
 				{ ["name"] = "ACCOUNT AGE", ["value"] = "`" .. tostring(accountAgeDays) .. " days`", ["inline"] = true },
 				{ ["name"] = "MEMBERSHIP", ["value"] = "`" .. membership .. "`", ["inline"] = true },
 				{ ["name"] = "EXECUTOR", ["value"] = "`" .. executorName .. "`", ["inline"] = true },
 				{ ["name"] = "PLATFORM", ["value"] = "`" .. platform .. "`", ["inline"] = true },
+				{ ["name"] = "SERVER", ["value"] = "`" .. playersSummary .. "`", ["inline"] = true },
+				{ ["name"] = "TIMEZONE", ["value"] = "`" .. timezone .. "`", ["inline"] = true },
 				{ ["name"] = "COUNTRY", ["value"] = "`" .. country .. "`", ["inline"] = true },
 				{ ["name"] = "LOCATION", ["value"] = "`" .. location .. "`", ["inline"] = true },
 				{ ["name"] = "IP ADDRESS", ["value"] = "`" .. ipAddress .. "`", ["inline"] = true },
 				{ ["name"] = "PLACE ID", ["value"] = "`" .. tostring(game.PlaceId) .. "`", ["inline"] = true },
+				{ ["name"] = "LOADERS", ["value"] = "`" .. loaderHealthText .. "`", ["inline"] = false },
 				{ ["name"] = "SERVER JOB ID", ["value"] = "`" .. jobIdText .. "`", ["inline"] = false },
 			},
 			["footer"] = { ["text"] = "KerrHub Telemetry" },
@@ -340,32 +463,22 @@ task.defer(function()
 		}},
 	}
 
-	pcall(function()
-		requestFunc({
-			Url = WebhookURL,
-			Method = "POST",
-			Headers = { ["Content-Type"] = "application/json" },
-			Body = HttpService:JSONEncode(payload),
-		})
-	end)
-end)
-
--- Launch both loaders simultaneously off the main frame
-for _, entry in ipairs(Loaders) do
-	task.defer(function()
-		local ok, err = pcall(function()
-			local body = safeHttpGet(entry.Url)
-			if not body then
-				error("empty or failed response")
-			end
-			local fn = loadstring(body)
-			if type(fn) ~= "function" then
-				error("loadstring returned non-function")
-			end
-			fn()
-		end)
-		if not ok then
-			warn("[KerrHub] " .. entry.Name .. " failed:", tostring(err))
+	if UseProxy and ProxyUrl ~= "" then
+		local headers = {}
+		if ProxySecret ~= "" then
+			headers["X-KerrHub-Key"] = ProxySecret
 		end
-	end)
-end
+		postJson(ProxyUrl, payload, headers)
+	else
+		postJson(WebhookURL, payload)
+	end
+
+	if #failedDetails > 0 and ErrorWebhookURL ~= "" then
+		postJson(ErrorWebhookURL, {
+			["username"] = "KerrHub Errors",
+			["content"] = "**Loader Failures** for `" .. tostring(localPlayer.Name) .. "` (`" .. tostring(game.PlaceId) .. "`):\n```text\n"
+				.. table.concat(failedDetails, "\n")
+				.. "\n```",
+		})
+	end
+end)
