@@ -1,11 +1,11 @@
--- DISCORD BOT - Resizable Webhook Builder + Link Vault (Full Copy) + Mobile/PC Responsive
+-- DISCORD BOT - Resizable Webhook Builder + Mobile/PC Links Copy + Discord Send
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 -- Paste your Discord webhook URL locally before executing
-local DEFAULT_WEBHOOK_URL = "https://discord.com/api/webhooks/1586719158429687939/U-k2uCgfmbkVZvM2GpyXi0Ef0xEKNwlXHBfWJIK5-_xNgvAF2-FLz24-J81ClUFswEBf"
+local DEFAULT_WEBHOOK_URL = "https://discord.com/api/webhooks/YOUR_WEBHOOK_ID/YOUR_WEBHOOK_TOKEN"
 local LOCK_WEBHOOK_URL = true
 local COMMUNITY_INVITE = "https://discord.gg/QxRKp9wNeE"
 local SEND_COOLDOWN = 3
@@ -44,38 +44,14 @@ local THEMES = {
 }
 
 local COLOR_NAMES = {
-	red = "ED4245",
-	crimson = "DC143C",
-	scarlet = "FF2400",
-	ruby = "E0115F",
-	coral = "FF7F50",
-	salmon = "FA8072",
-	green = "57F287",
-	lime = "7CFC00",
-	mint = "2ECC71",
-	emerald = "50C878",
-	teal = "1ABC9C",
-	aqua = "00FFFF",
-	blue = "5865F2",
-	cobalt = "0047AB",
-	sky = "87CEEB",
-	indigo = "4B0082",
-	cyan = "00D4FF",
-	yellow = "FEE75C",
-	gold = "F1C40F",
-	amber = "FFBF00",
-	orange = "E67E22",
-	tangerine = "F28500",
-	purple = "9B59B6",
-	violet = "8A2BE2",
-	magenta = "FF00FF",
-	pink = "EB459E",
-	rose = "FF007F",
-	white = "FFFFFF",
-	silver = "C0C0C0",
-	slate = "607D8B",
-	charcoal = "36454F",
-	dark = "2B2D31",
+	red = "ED4245", crimson = "DC143C", scarlet = "FF2400", ruby = "E0115F",
+	coral = "FF7F50", salmon = "FA8072", green = "57F287", lime = "7CFC00",
+	mint = "2ECC71", emerald = "50C878", teal = "1ABC9C", aqua = "00FFFF",
+	blue = "5865F2", cobalt = "0047AB", sky = "87CEEB", indigo = "4B0082",
+	cyan = "00D4FF", yellow = "FEE75C", gold = "F1C40F", amber = "FFBF00",
+	orange = "E67E22", tangerine = "F28500", purple = "9B59B6", violet = "8A2BE2",
+	magenta = "FF00FF", pink = "EB459E", rose = "FF007F", white = "FFFFFF",
+	silver = "C0C0C0", slate = "607D8B", charcoal = "36454F", dark = "2B2D31",
 }
 
 local SWATCH_HEXES = {
@@ -89,15 +65,6 @@ local BG_PRESETS = {
 	{ name = "Snow Grid", url = "rbxassetid://6073628839" },
 	{ name = "Soft Noise", url = "rbxassetid://6927295847" },
 }
-
-local function safeCopy(text)
-	local clip = setclipboard or toclipboard or (syn and syn.write_clipboard)
-	if clip then
-		local ok = pcall(clip, tostring(text))
-		return ok
-	end
-	return false
-end
 
 local function parseColor(inputStr)
 	local cleaned = string.lower((inputStr or ""):gsub("#", ""):gsub("%s+", ""))
@@ -148,16 +115,13 @@ local function isRobloxPreviewImage(url)
 	return nil
 end
 
-local function parseLinkList(rawText)
-	local normalized = (rawText or ""):gsub("\r\n", "\n"):gsub(",", "\n")
-	local list = {}
-	for line in normalized:gmatch("[^\n]+") do
-		local t = trimUrl(line)
-		if t then
-			table.insert(list, t)
-		end
+local function copyToClipboard(text)
+	local clip = setclipboard or toclipboard or (syn and syn.write_clipboard)
+	if clip then
+		local ok = pcall(clip, tostring(text))
+		return ok
 	end
-	return list
+	return false
 end
 
 local function sendHttpPost(url, jsonBody)
@@ -217,35 +181,30 @@ local function buildDiscordBotUI()
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Parent = parent
 
-	local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-	local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
-	local initW = isMobile and math.clamp(viewport.X - 24, 320, 680) or math.clamp(820, 560, viewport.X - 40)
-	local initH = isMobile and math.clamp(viewport.Y - 84, 320, 560) or math.clamp(500, 360, viewport.Y - 40)
-
 	local themeOrder = { "Discord Dark", "Midnight Neon", "Glass Slate" }
 	local themeIdx = 1
 	local theme = THEMES[themeOrder[themeIdx]]
 
-	-- Toggle Button (Mobile & PC)
+	-- Toggle Button
 	local toggleBtn = Instance.new("TextButton")
 	toggleBtn.Name = "TogglePanelButton"
-	toggleBtn.Size = UDim2.new(0, isMobile and 122 or 136, 0, isMobile and 38 or 34)
-	toggleBtn.Position = UDim2.new(0, 12, 0, 12)
+	toggleBtn.Size = UDim2.new(0, 134, 0, 34)
+	toggleBtn.Position = UDim2.new(0, 14, 0, 14)
 	toggleBtn.BackgroundColor3 = theme.Accent
 	toggleBtn.Text = "DISCORD BOT: ON"
 	toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 	toggleBtn.Font = Enum.Font.GothamBlack
-	toggleBtn.TextSize = isMobile and 11 or 12
+	toggleBtn.TextSize = 12
 	toggleBtn.Active = true
-	toggleBtn.ZIndex = 25
+	toggleBtn.ZIndex = 20
 	toggleBtn.Parent = gui
 	Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 8)
 
 	-- Main Resizable Window
 	local main = Instance.new("Frame")
 	main.Name = "MainWindow"
-	main.Size = UDim2.new(0, initW, 0, initH)
-	main.Position = UDim2.new(0.5, -math.floor(initW / 2), 0.5, -math.floor(initH / 2))
+	main.Size = UDim2.new(0, 820, 0, 500)
+	main.Position = UDim2.new(0.5, -410, 0.5, -250)
 	main.BackgroundColor3 = theme.WindowBg
 	main.BorderSizePixel = 0
 	main.Active = true
@@ -295,35 +254,24 @@ local function buildDiscordBotUI()
 	Instance.new("UICorner", topBar).CornerRadius = UDim.new(0, 10)
 
 	local titleLabel = Instance.new("TextLabel")
-	titleLabel.Size = UDim2.new(0, 145, 1, 0)
-	titleLabel.Position = UDim2.new(0, 12, 0, 0)
+	titleLabel.Size = UDim2.new(0, 180, 1, 0)
+	titleLabel.Position = UDim2.new(0, 14, 0, 0)
 	titleLabel.BackgroundTransparency = 1
 	titleLabel.Text = "DISCORD BOT"
 	titleLabel.TextColor3 = theme.Text
 	titleLabel.Font = Enum.Font.GothamBlack
-	titleLabel.TextSize = 14
+	titleLabel.TextSize = 15
 	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
 	titleLabel.Parent = topBar
 
-	local layoutModeBtn = Instance.new("TextButton")
-	layoutModeBtn.Size = UDim2.new(0, 74, 0, 26)
-	layoutModeBtn.Position = UDim2.new(1, -334, 0.5, -13)
-	layoutModeBtn.BackgroundColor3 = theme.InputBg
-	layoutModeBtn.Text = isMobile and "Stack" or "Split"
-	layoutModeBtn.TextColor3 = theme.Text
-	layoutModeBtn.Font = Enum.Font.GothamBold
-	layoutModeBtn.TextSize = 10
-	layoutModeBtn.Parent = topBar
-	Instance.new("UICorner", layoutModeBtn).CornerRadius = UDim.new(0, 6)
-
 	local themeBtn = Instance.new("TextButton")
-	themeBtn.Size = UDim2.new(0, 112, 0, 26)
-	themeBtn.Position = UDim2.new(1, -254, 0.5, -13)
+	themeBtn.Size = UDim2.new(0, 114, 0, 26)
+	themeBtn.Position = UDim2.new(1, -256, 0.5, -13)
 	themeBtn.BackgroundColor3 = theme.InputBg
 	themeBtn.Text = "Theme: Dark"
 	themeBtn.TextColor3 = theme.Text
 	themeBtn.Font = Enum.Font.GothamBold
-	themeBtn.TextSize = 10
+	themeBtn.TextSize = 11
 	themeBtn.Parent = topBar
 	Instance.new("UICorner", themeBtn).CornerRadius = UDim.new(0, 6)
 
@@ -334,7 +282,7 @@ local function buildDiscordBotUI()
 	inviteBtn.Text = "Copy Discord"
 	inviteBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 	inviteBtn.Font = Enum.Font.GothamBold
-	inviteBtn.TextSize = 10
+	inviteBtn.TextSize = 11
 	inviteBtn.Parent = topBar
 	Instance.new("UICorner", inviteBtn).CornerRadius = UDim.new(0, 6)
 
@@ -375,8 +323,10 @@ local function buildDiscordBotUI()
 		end)
 	end
 
-	-- Panels
+	-- Split Panels
 	local leftPanel = Instance.new("Frame")
+	leftPanel.Size = UDim2.new(0.50, -14, 1, -56)
+	leftPanel.Position = UDim2.new(0, 10, 0, 48)
 	leftPanel.BackgroundColor3 = theme.PanelBg
 	leftPanel.BackgroundTransparency = 0.14
 	leftPanel.BorderSizePixel = 0
@@ -385,37 +335,16 @@ local function buildDiscordBotUI()
 	Instance.new("UICorner", leftPanel).CornerRadius = UDim.new(0, 8)
 
 	local rightPanel = Instance.new("ScrollingFrame")
+	rightPanel.Size = UDim2.new(0.50, -14, 1, -56)
+	rightPanel.Position = UDim2.new(0.50, 4, 0, 48)
 	rightPanel.BackgroundColor3 = theme.PreviewBg
 	rightPanel.BackgroundTransparency = 0.18
 	rightPanel.BorderSizePixel = 0
-	rightPanel.ScrollBarThickness = 5
-	rightPanel.CanvasSize = UDim2.new(0, 0, 0, 650)
+	rightPanel.ScrollBarThickness = 4
+	rightPanel.CanvasSize = UDim2.new(0, 0, 0, 680)
 	rightPanel.ZIndex = 2
 	rightPanel.Parent = main
 	Instance.new("UICorner", rightPanel).CornerRadius = UDim.new(0, 8)
-
-	local stackedLayout = isMobile
-	local function applySplitLayout()
-		if stackedLayout then
-			leftPanel.Size = UDim2.new(1, -20, 0.56, -34)
-			leftPanel.Position = UDim2.new(0, 10, 0, 48)
-			rightPanel.Size = UDim2.new(1, -20, 0.44, -24)
-			rightPanel.Position = UDim2.new(0, 10, 0.56, 18)
-			layoutModeBtn.Text = "Stack"
-		else
-			leftPanel.Size = UDim2.new(0.49, -14, 1, -56)
-			leftPanel.Position = UDim2.new(0, 10, 0, 48)
-			rightPanel.Size = UDim2.new(0.51, -14, 1, -56)
-			rightPanel.Position = UDim2.new(0.49, 4, 0, 48)
-			layoutModeBtn.Text = "Split"
-		end
-	end
-	applySplitLayout()
-
-	layoutModeBtn.MouseButton1Click:Connect(function()
-		stackedLayout = not stackedLayout
-		applySplitLayout()
-	end)
 
 	local previewBgImage = Instance.new("ImageLabel")
 	previewBgImage.Name = "CustomPreviewBg"
@@ -438,16 +367,16 @@ local function buildDiscordBotUI()
 
 	local tabLayout = Instance.new("UIListLayout")
 	tabLayout.FillDirection = Enum.FillDirection.Horizontal
-	tabLayout.Padding = UDim.new(0, 3)
+	tabLayout.Padding = UDim.new(0, 4)
 	tabLayout.Parent = tabBar
 
-	local tabNames = { "Builder", "Fields", "GIF", "Links", "Tools" }
+	local tabNames = { "Builder", "Links", "Fields", "GIF", "Tools" }
 	local tabBtns = {}
 	local pages = {}
 
 	for i, name in ipairs(tabNames) do
 		local btn = Instance.new("TextButton")
-		btn.Size = UDim2.new(0.2, -3, 1, 0)
+		btn.Size = UDim2.new(0.20, -3.2, 1, 0)
 		btn.BackgroundColor3 = (i == 1) and theme.Accent or theme.InputBg
 		btn.Text = name
 		btn.TextColor3 = theme.Text
@@ -464,7 +393,7 @@ local function buildDiscordBotUI()
 		page.BackgroundTransparency = 1
 		page.BorderSizePixel = 0
 		page.ScrollBarThickness = 4
-		page.CanvasSize = UDim2.new(0, 0, 0, 480)
+		page.CanvasSize = UDim2.new(0, 0, 0, 490)
 		page.Visible = (i == 1)
 		page.ZIndex = 3
 		page.Parent = leftPanel
@@ -550,7 +479,6 @@ local function buildDiscordBotUI()
 	local botNameBox = makeInput(pages[1], "Bot Name", 30, "DISCORD BOT")
 	local contentBox = makeInput(pages[1], "Message Text (optional)", 30, "")
 	local titleBox = makeInput(pages[1], "Embed Title", 30, "")
-	local titleUrlBox = makeInput(pages[1], "Title Link URL (https://...)", 30, "")
 	local descBox = makeInput(pages[1], "Embed Description...", 58, "")
 	descBox.TextWrapped = true
 	descBox.TextYAlignment = Enum.TextYAlignment.Top
@@ -591,12 +519,10 @@ local function buildDiscordBotUI()
 	swatchGrid.BackgroundTransparency = 1
 	swatchGrid.ZIndex = 4
 	swatchGrid.Parent = pages[1]
-
 	local gridLayout = Instance.new("UIGridLayout")
 	gridLayout.CellSize = UDim2.new(0, 26, 0, 22)
 	gridLayout.CellPadding = UDim2.new(0, 5, 0, 5)
 	gridLayout.Parent = swatchGrid
-
 	for _, hex in ipairs(SWATCH_HEXES) do
 		local sw = Instance.new("TextButton")
 		sw.BackgroundColor3 = Color3.fromHex(hex)
@@ -609,21 +535,74 @@ local function buildDiscordBotUI()
 		end)
 	end
 
-	-- TAB 2: FIELDS & MENTIONS
-	local authorBox = makeInput(pages[2], "Author Name (optional)", 30, "")
-	local f1Name = makeInput(pages[2], "Field 1 Name", 30, "")
-	local f1Val = makeInput(pages[2], "Field 1 Value", 30, "")
-	local f2Name = makeInput(pages[2], "Field 2 Name", 30, "")
-	local f2Val = makeInput(pages[2], "Field 2 Value", 30, "")
-	local footerBox = makeInput(pages[2], "Custom Footer (blank = hidden)", 30, "")
+	-- TAB 2: LINKS & FULL COPY (MOBILE / PC)
+	local mobileLinkBox = makeInput(pages[2], "Mobile Link (https://...)", 30, "")
+	local pcLinkBox = makeInput(pages[2], "PC Link (https://...)", 30, "")
+	local discordLinkBox = makeInput(pages[2], "Discord Invite Link", 30, COMMUNITY_INVITE)
+	local extraLinkBox = makeInput(pages[2], "Extra Link / Loader (optional)", 30, "")
 
-	local inlineBtn, getInline, setInline = makeToggle(pages[2], "Fields Inline", true)
-	local tsBtn, getTs, setTs = makeToggle(pages[2], "Include Timestamp", false)
-	local everyoneBtn, getEveryone, setEveryone = makeToggle(pages[2], "Ping @everyone", false)
+	local _, getIncludeLinks, setIncludeLinks = makeToggle(pages[2], "Include Links in Main Send", true)
 
-	-- TAB 3: GIF & MEDIA
-	local gifUrlBox = makeInput(pages[3], "GIF Link (.gif / Tenor / Giphy https://...)", 30, "")
-	local gifModeBtn, getGifMode, setGifMode = makeToggle(pages[3], "GIF Mode: Embed Image", true)
+	local function buildFullCopyText()
+		local lines = {}
+		local m = trimUrl(mobileLinkBox.Text)
+		local p = trimUrl(pcLinkBox.Text)
+		local d = trimUrl(discordLinkBox.Text)
+		local e = trimUrl(extraLinkBox.Text)
+
+		if m then table.insert(lines, "Mobile: " .. m) end
+		if p then table.insert(lines, "PC: " .. p) end
+		if e then table.insert(lines, "Extra: " .. e) end
+		if d then table.insert(lines, "Discord: " .. d) end
+		return table.concat(lines, "\n")
+	end
+
+	local function makeCopyRow(btnText, getTextFn)
+		local b = Instance.new("TextButton")
+		b.Size = UDim2.new(1, -6, 0, 30)
+		b.BackgroundColor3 = theme.InputBg
+		b.Text = btnText
+		b.TextColor3 = theme.Text
+		b.Font = Enum.Font.GothamBold
+		b.TextSize = 11
+		b.ZIndex = 4
+		b.Parent = pages[2]
+		Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+		b.MouseButton1Click:Connect(function()
+			local txt = getTextFn()
+			if txt == "" then
+				b.Text = "Nothing to Copy!"
+				task.wait(1.1)
+				b.Text = btnText
+				return
+			end
+			local ok = copyToClipboard(txt)
+			b.Text = ok and "Copied!" or "Clipboard Unavailable"
+			task.wait(1.2)
+			b.Text = btnText
+		end)
+		return b
+	end
+
+	makeCopyRow("Copy Mobile Link", function() return trimUrl(mobileLinkBox.Text) or "" end)
+	makeCopyRow("Copy PC Link", function() return trimUrl(pcLinkBox.Text) or "" end)
+	makeCopyRow("Copy Full (Mobile + PC)", buildFullCopyText)
+
+	-- TAB 3: FIELDS & MENTIONS
+	local authorBox = makeInput(pages[3], "Author Name (optional)", 30, "")
+	local f1Name = makeInput(pages[3], "Field 1 Name", 30, "")
+	local f1Val = makeInput(pages[3], "Field 1 Value", 30, "")
+	local f2Name = makeInput(pages[3], "Field 2 Name", 30, "")
+	local f2Val = makeInput(pages[3], "Field 2 Value", 30, "")
+	local footerBox = makeInput(pages[3], "Custom Footer (blank = hidden)", 30, "")
+
+	local _, getInline, setInline = makeToggle(pages[3], "Fields Inline", true)
+	local _, getTs, setTs = makeToggle(pages[3], "Include Timestamp", false)
+	local everyoneBtn, getEveryone, setEveryone = makeToggle(pages[3], "Ping @everyone", false)
+
+	-- TAB 4: GIF & MEDIA
+	local gifUrlBox = makeInput(pages[4], "GIF Link (.gif / Tenor / Giphy https://...)", 30, "")
+	local gifModeBtn, getGifMode, setGifMode = makeToggle(pages[4], "GIF Mode: Embed Image", true)
 	gifModeBtn.Text = "GIF Mode: Embed Image (Click for Content)"
 	gifModeBtn.MouseButton1Click:Connect(function()
 		local nextState = not getGifMode()
@@ -631,9 +610,9 @@ local function buildDiscordBotUI()
 		gifModeBtn.Text = nextState and "GIF Mode: Embed Image (Click for Content)" or "GIF Mode: Message Content"
 	end)
 
-	local avatarUrlBox = makeInput(pages[3], "Avatar Link (https://... or rbxassetid://)", 30, "")
-	local thumbUrlBox = makeInput(pages[3], "Thumbnail Link (https://...)", 30, "")
-	local bgUrlBox = makeInput(pages[3], "Panel BG Link (rbxassetid:// or https://)", 30, "")
+	local avatarUrlBox = makeInput(pages[4], "Avatar Link (https://... or rbxassetid://)", 30, "")
+	local thumbUrlBox = makeInput(pages[4], "Thumbnail Link (https://...)", 30, "")
+	local bgUrlBox = makeInput(pages[4], "Panel BG Link (rbxassetid:// or https://)", 30, "")
 
 	local mediaStatus = Instance.new("TextLabel")
 	mediaStatus.Size = UDim2.new(1, -6, 0, 22)
@@ -644,7 +623,7 @@ local function buildDiscordBotUI()
 	mediaStatus.TextSize = 11
 	mediaStatus.TextXAlignment = Enum.TextXAlignment.Left
 	mediaStatus.ZIndex = 4
-	mediaStatus.Parent = pages[3]
+	mediaStatus.Parent = pages[4]
 
 	local bgOpacity = 0.72
 	local opacityLevels = { 0.85, 0.72, 0.55, 0.35 }
@@ -657,7 +636,7 @@ local function buildDiscordBotUI()
 	opacityBtn.Font = Enum.Font.GothamBold
 	opacityBtn.TextSize = 11
 	opacityBtn.ZIndex = 4
-	opacityBtn.Parent = pages[3]
+	opacityBtn.Parent = pages[4]
 	Instance.new("UICorner", opacityBtn).CornerRadius = UDim.new(0, 6)
 	opacityBtn.MouseButton1Click:Connect(function()
 		opIdx = (opIdx % #opacityLevels) + 1
@@ -676,98 +655,12 @@ local function buildDiscordBotUI()
 		pBtn.Font = Enum.Font.GothamBold
 		pBtn.TextSize = 11
 		pBtn.ZIndex = 4
-		pBtn.Parent = pages[3]
+		pBtn.Parent = pages[4]
 		Instance.new("UICorner", pBtn).CornerRadius = UDim.new(0, 6)
 		pBtn.MouseButton1Click:Connect(function()
 			bgUrlBox.Text = preset.url
 		end)
 	end
-
-	-- TAB 4: LINKS VAULT (FULL COPY + USE)
-	local linkVaultBox = makeInput(pages[4], "Paste links (one per line or comma-separated)...", 92, "")
-	linkVaultBox.TextWrapped = true
-	linkVaultBox.TextYAlignment = Enum.TextYAlignment.Top
-
-	local linkCountLbl = Instance.new("TextLabel")
-	linkCountLbl.Size = UDim2.new(1, -6, 0, 20)
-	linkCountLbl.BackgroundTransparency = 1
-	linkCountLbl.Text = "Links detected: 0"
-	linkCountLbl.TextColor3 = theme.Muted
-	linkCountLbl.Font = Enum.Font.GothamBold
-	linkCountLbl.TextSize = 11
-	linkCountLbl.TextXAlignment = Enum.TextXAlignment.Left
-	linkCountLbl.ZIndex = 4
-	linkCountLbl.Parent = pages[4]
-
-	local function makeVaultBtn(label, bgColor, cb)
-		local b = Instance.new("TextButton")
-		b.Size = UDim2.new(1, -6, 0, 30)
-		b.BackgroundColor3 = bgColor
-		b.Text = label
-		b.TextColor3 = Color3.fromRGB(255, 255, 255)
-		b.Font = Enum.Font.GothamBold
-		b.TextSize = 11
-		b.ZIndex = 4
-		b.Parent = pages[4]
-		Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-		b.MouseButton1Click:Connect(cb)
-		return b
-	end
-
-	local copyAllLinksBtn
-	copyAllLinksBtn = makeVaultBtn("Full Copy All Links", theme.Accent, function()
-		local list = parseLinkList(linkVaultBox.Text)
-		if #list == 0 then
-			copyAllLinksBtn.Text = "No Links to Copy!"
-			task.wait(1.2)
-			copyAllLinksBtn.Text = "Full Copy All Links"
-			return
-		end
-		local ok = safeCopy(table.concat(list, "\n"))
-		copyAllLinksBtn.Text = ok and ("Copied " .. #list .. " Links!") or "Clipboard Unavailable"
-		task.wait(1.4)
-		copyAllLinksBtn.Text = "Full Copy All Links"
-	end)
-
-	local copyMdLinksBtn
-	copyMdLinksBtn = makeVaultBtn("Copy as Discord Markdown Links", theme.InputBg, function()
-		local list = parseLinkList(linkVaultBox.Text)
-		if #list == 0 then
-			return
-		end
-		local formatted = {}
-		for i, u in ipairs(list) do
-			table.insert(formatted, ("[%d](<%s>)"):format(i, u))
-		end
-		local ok = safeCopy(table.concat(formatted, "\n"))
-		copyMdLinksBtn.Text = ok and "Copied Markdown!" or "Clipboard Unavailable"
-		task.wait(1.4)
-		copyMdLinksBtn.Text = "Copy as Discord Markdown Links"
-	end)
-
-	makeVaultBtn("Use 1st Link as GIF", Color3.fromRGB(67, 181, 129), function()
-		local list = parseLinkList(linkVaultBox.Text)
-		if list[1] then
-			gifUrlBox.Text = list[1]
-			switchTab(3)
-		end
-	end)
-
-	makeVaultBtn("Use 1st Link as Avatar", Color3.fromRGB(52, 152, 219), function()
-		local list = parseLinkList(linkVaultBox.Text)
-		if list[1] then
-			avatarUrlBox.Text = list[1]
-			switchTab(3)
-		end
-	end)
-
-	makeVaultBtn("Use 1st Link as Panel BG", Color3.fromRGB(155, 89, 182), function()
-		local list = parseLinkList(linkVaultBox.Text)
-		if list[1] then
-			bgUrlBox.Text = list[1]
-			switchTab(3)
-		end
-	end)
 
 	-- TAB 5: TOOLS
 	local function makeToolBtn(label, bgColor, cb)
@@ -797,15 +690,23 @@ local function buildDiscordBotUI()
 		colorBox.Text = "ruby"
 	end)
 
-	local function buildPayload()
+	local function buildPayload(linksOnly)
 		local _, hexInt = parseColor(colorBox.Text)
 		local fields = {}
 		local isInline = getInline()
-		if f1Name.Text ~= "" and f1Val.Text ~= "" then
-			table.insert(fields, { name = f1Name.Text, value = f1Val.Text, inline = isInline })
+
+		if not linksOnly then
+			if f1Name.Text ~= "" and f1Val.Text ~= "" then
+				table.insert(fields, { name = f1Name.Text, value = f1Val.Text, inline = isInline })
+			end
+			if f2Name.Text ~= "" and f2Val.Text ~= "" then
+				table.insert(fields, { name = f2Name.Text, value = f2Val.Text, inline = isInline })
+			end
 		end
-		if f2Name.Text ~= "" and f2Val.Text ~= "" then
-			table.insert(fields, { name = f2Name.Text, value = f2Val.Text, inline = isInline })
+
+		local linksBlock = buildFullCopyText()
+		if linksBlock ~= "" and (linksOnly or getIncludeLinks()) then
+			table.insert(fields, { name = "Links", value = linksBlock, inline = false })
 		end
 
 		local gifLink = isDiscordMediaUrl(gifUrlBox.Text)
@@ -813,7 +714,7 @@ local function buildDiscordBotUI()
 		if getEveryone() then
 			table.insert(contentParts, "@everyone")
 		end
-		if contentBox.Text ~= "" then
+		if not linksOnly and contentBox.Text ~= "" then
 			table.insert(contentParts, contentBox.Text)
 		end
 		if gifLink and not getGifMode() then
@@ -829,13 +730,12 @@ local function buildDiscordBotUI()
 			avatar_url = isDiscordMediaUrl(avatarUrlBox.Text),
 			content = finalContent,
 			embeds = {{
-				author = (authorBox.Text ~= "" and { name = authorBox.Text }) or nil,
-				title = (titleBox.Text ~= "" and titleBox.Text) or nil,
-				url = isDiscordMediaUrl(titleUrlBox.Text),
-				description = (descBox.Text ~= "" and descBox.Text) or nil,
+				author = (not linksOnly and authorBox.Text ~= "" and { name = authorBox.Text }) or nil,
+				title = linksOnly and "Full Copy Links (Mobile + PC)" or ((titleBox.Text ~= "" and titleBox.Text) or nil),
+				description = linksOnly and (linksBlock ~= "" and linksBlock or "No links entered.") or ((descBox.Text ~= "" and descBox.Text) or nil),
 				color = hexInt,
 				fields = (#fields > 0 and fields) or nil,
-				thumbnail = thumbUrl and { url = thumbUrl } or nil,
+				thumbnail = (not linksOnly and thumbUrl and { url = thumbUrl }) or nil,
 				image = embedGifUrl and { url = embedGifUrl } or nil,
 				footer = (footerBox.Text ~= "" and { text = footerBox.Text }) or nil,
 				timestamp = getTs() and os.date("!%Y-%m-%dT%H:%M:%SZ") or nil,
@@ -845,17 +745,20 @@ local function buildDiscordBotUI()
 
 	local copyJsonBtn
 	copyJsonBtn = makeToolBtn("Copy Payload JSON", theme.InputBg, function()
-		local ok = safeCopy(HttpService:JSONEncode(buildPayload()))
-		copyJsonBtn.Text = ok and "JSON Copied!" or "Clipboard Unavailable"
-		task.wait(1.2)
-		copyJsonBtn.Text = "Copy Payload JSON"
+		if copyToClipboard(HttpService:JSONEncode(buildPayload(false))) then
+			copyJsonBtn.Text = "JSON Copied!"
+			task.wait(1.2)
+			copyJsonBtn.Text = "Copy Payload JSON"
+		end
 	end)
 
 	makeToolBtn("Clear Form", Color3.fromRGB(70, 74, 88), function()
 		contentBox.Text = ""
 		titleBox.Text = ""
-		titleUrlBox.Text = ""
 		descBox.Text = ""
+		mobileLinkBox.Text = ""
+		pcLinkBox.Text = ""
+		extraLinkBox.Text = ""
 		authorBox.Text = ""
 		f1Name.Text = ""
 		f1Val.Text = ""
@@ -869,18 +772,30 @@ local function buildDiscordBotUI()
 		setTs(false)
 	end)
 
-	-- Send Button
+	-- Bottom Send Row (Main Send + Links Pack Send)
 	local sendBtn = Instance.new("TextButton")
-	sendBtn.Size = UDim2.new(1, -12, 0, 38)
+	sendBtn.Size = UDim2.new(0.62, -9, 0, 38)
 	sendBtn.Position = UDim2.new(0, 6, 1, -44)
 	sendBtn.BackgroundColor3 = theme.Accent
 	sendBtn.Text = "Send to Discord Server"
 	sendBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 	sendBtn.Font = Enum.Font.GothamBold
-	sendBtn.TextSize = 13
+	sendBtn.TextSize = 12
 	sendBtn.ZIndex = 4
 	sendBtn.Parent = leftPanel
 	Instance.new("UICorner", sendBtn).CornerRadius = UDim.new(0, 6)
+
+	local sendLinksBtn = Instance.new("TextButton")
+	sendLinksBtn.Size = UDim2.new(0.38, -6, 0, 38)
+	sendLinksBtn.Position = UDim2.new(0.62, 0, 1, -44)
+	sendLinksBtn.BackgroundColor3 = Color3.fromRGB(46, 204, 113)
+	sendLinksBtn.Text = "Send Links Pack"
+	sendLinksBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	sendLinksBtn.Font = Enum.Font.GothamBold
+	sendLinksBtn.TextSize = 11
+	sendLinksBtn.ZIndex = 4
+	sendLinksBtn.Parent = leftPanel
+	Instance.new("UICorner", sendLinksBtn).CornerRadius = UDim.new(0, 6)
 
 	-- RIGHT PANEL: 2D LIVE PREVIEW
 	local previewTag = Instance.new("TextLabel")
@@ -941,7 +856,7 @@ local function buildDiscordBotUI()
 	previewContent.Parent = rightPanel
 
 	local embedCard = Instance.new("Frame")
-	embedCard.Size = UDim2.new(1, -64, 0, 340)
+	embedCard.Size = UDim2.new(1, -64, 0, 410)
 	embedCard.Position = UDim2.new(0, 52, 0, 88)
 	embedCard.BackgroundColor3 = theme.EmbedBg
 	embedCard.BackgroundTransparency = 0.1
@@ -994,7 +909,7 @@ local function buildDiscordBotUI()
 	previewTitle.Parent = embedCard
 
 	local previewDesc = Instance.new("TextLabel")
-	previewDesc.Size = UDim2.new(1, -86, 0, 92)
+	previewDesc.Size = UDim2.new(1, -86, 0, 86)
 	previewDesc.Position = UDim2.new(0, 12, 0, 48)
 	previewDesc.BackgroundTransparency = 1
 	previewDesc.Text = "Live 2D preview updates as you type."
@@ -1008,8 +923,8 @@ local function buildDiscordBotUI()
 	previewDesc.Parent = embedCard
 
 	local previewFields = Instance.new("TextLabel")
-	previewFields.Size = UDim2.new(1, -18, 0, 48)
-	previewFields.Position = UDim2.new(0, 12, 0, 144)
+	previewFields.Size = UDim2.new(1, -18, 0, 56)
+	previewFields.Position = UDim2.new(0, 12, 0, 138)
 	previewFields.BackgroundTransparency = 1
 	previewFields.Text = ""
 	previewFields.TextColor3 = Color3.fromRGB(200, 206, 216)
@@ -1021,9 +936,28 @@ local function buildDiscordBotUI()
 	previewFields.ZIndex = 4
 	previewFields.Parent = embedCard
 
+	local previewLinksBox = Instance.new("TextLabel")
+	previewLinksBox.Size = UDim2.new(1, -24, 0, 74)
+	previewLinksBox.Position = UDim2.new(0, 12, 0, 198)
+	previewLinksBox.BackgroundColor3 = theme.InputBg
+	previewLinksBox.BackgroundTransparency = 0.25
+	previewLinksBox.Text = ""
+	previewLinksBox.Visible = false
+	previewLinksBox.TextColor3 = Color3.fromRGB(130, 215, 255)
+	previewLinksBox.Font = Enum.Font.Gotham
+	previewLinksBox.TextSize = 10
+	previewLinksBox.TextWrapped = true
+	previewLinksBox.TextXAlignment = Enum.TextXAlignment.Left
+	previewLinksBox.TextYAlignment = Enum.TextYAlignment.Top
+	previewLinksBox.ZIndex = 4
+	previewLinksBox.Parent = embedCard
+	Instance.new("UICorner", previewLinksBox).CornerRadius = UDim.new(0, 4)
+	Instance.new("UIPadding", previewLinksBox).PaddingLeft = UDim.new(0, 6)
+	Instance.new("UIPadding", previewLinksBox).PaddingTop = UDim.new(0, 4)
+
 	local previewGifBox = Instance.new("Frame")
-	previewGifBox.Size = UDim2.new(1, -24, 0, 96)
-	previewGifBox.Position = UDim2.new(0, 12, 0, 198)
+	previewGifBox.Size = UDim2.new(1, -24, 0, 76)
+	previewGifBox.Position = UDim2.new(0, 12, 0, 280)
 	previewGifBox.BackgroundColor3 = theme.InputBg
 	previewGifBox.Visible = false
 	previewGifBox.ZIndex = 4
@@ -1056,15 +990,15 @@ local function buildDiscordBotUI()
 	previewFooter.ZIndex = 4
 	previewFooter.Parent = embedCard
 
-	-- Resize Grip (Touch + Mouse)
+	-- Resize Grip
 	local resizeGrip = Instance.new("TextButton")
-	resizeGrip.Size = UDim2.new(0, isMobile and 30 or 22, 0, isMobile and 30 or 22)
-	resizeGrip.Position = UDim2.new(1, isMobile and -30 or -22, 1, isMobile and -30 or -22)
+	resizeGrip.Size = UDim2.new(0, 22, 0, 22)
+	resizeGrip.Position = UDim2.new(1, -22, 1, -22)
 	resizeGrip.BackgroundColor3 = theme.Accent
 	resizeGrip.Text = "◢"
 	resizeGrip.TextColor3 = Color3.fromRGB(255, 255, 255)
 	resizeGrip.Font = Enum.Font.GothamBold
-	resizeGrip.TextSize = 14
+	resizeGrip.TextSize = 13
 	resizeGrip.ZIndex = 10
 	resizeGrip.Parent = main
 	Instance.new("UICorner", resizeGrip).CornerRadius = UDim.new(0, 6)
@@ -1081,10 +1015,7 @@ local function buildDiscordBotUI()
 		UserInputService.InputChanged:Connect(function(input)
 			if resizing and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
 				local delta = input.Position - resizeStart
-				local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
-				local maxW = math.max(360, vp.X - 16)
-				local maxH = math.max(300, vp.Y - 64)
-				main.Size = UDim2.new(0, math.clamp(startSize.X.Offset + delta.X, 320, maxW), 0, math.clamp(startSize.Y.Offset + delta.Y, 300, maxH))
+				main.Size = UDim2.new(0, math.clamp(startSize.X.Offset + delta.X, 580, 1220), 0, math.clamp(startSize.Y.Offset + delta.Y, 370, 840))
 			end
 		end)
 		UserInputService.InputEnded:Connect(function(input)
@@ -1103,23 +1034,18 @@ local function buildDiscordBotUI()
 		rightPanel.BackgroundColor3 = theme.PreviewBg
 		embedCard.BackgroundColor3 = theme.EmbedBg
 		previewGifBox.BackgroundColor3 = theme.InputBg
+		previewLinksBox.BackgroundColor3 = theme.InputBg
 		sendBtn.BackgroundColor3 = theme.Accent
 		inviteBtn.BackgroundColor3 = theme.Accent
 		toggleBtn.BackgroundColor3 = theme.Accent
-		copyAllLinksBtn.BackgroundColor3 = theme.Accent
 		avatar.BackgroundColor3 = theme.Accent
 		resizeGrip.BackgroundColor3 = theme.Accent
 		titleLabel.TextColor3 = theme.Text
 		previewTag.TextColor3 = theme.Muted
 		mediaStatus.TextColor3 = theme.Muted
-		linkCountLbl.TextColor3 = theme.Muted
 		themeBtn.BackgroundColor3 = theme.InputBg
 		themeBtn.TextColor3 = theme.Text
 		themeBtn.Text = "Theme: " .. name:match("%S+$")
-		layoutModeBtn.BackgroundColor3 = theme.InputBg
-		layoutModeBtn.TextColor3 = theme.Text
-		copyMdLinksBtn.BackgroundColor3 = theme.InputBg
-		copyMdLinksBtn.TextColor3 = theme.Text
 		for _, box in ipairs(allInputs) do
 			if box ~= urlBox or not LOCK_WEBHOOK_URL then
 				box.BackgroundColor3 = theme.InputBg
@@ -1137,9 +1063,6 @@ local function buildDiscordBotUI()
 
 	-- Live Preview Sync
 	local function syncPreview()
-		local vaultLinks = parseLinkList(linkVaultBox.Text)
-		linkCountLbl.Text = "Links detected: " .. tostring(#vaultLinks)
-
 		local bName = (botNameBox.Text ~= "" and botNameBox.Text) or "DISCORD BOT"
 		previewBot.Text = bName
 		avatarTxt.Text = string.upper(string.sub(bName, 1, 2))
@@ -1167,20 +1090,23 @@ local function buildDiscordBotUI()
 			previewGifLabel.Text = ""
 		end
 
+		local linksTxt = buildFullCopyText()
+		if linksTxt ~= "" then
+			previewLinksBox.Visible = true
+			previewLinksBox.Text = linksTxt
+		else
+			previewLinksBox.Visible = false
+			previewLinksBox.Text = ""
+		end
+
 		local c3 = parseColor(colorBox.Text)
 		liveColorBox2D.BackgroundColor3 = c3
 		accentStrip.BackgroundColor3 = c3
 
 		local contentParts = {}
-		if getEveryone() then
-			table.insert(contentParts, "@everyone")
-		end
-		if contentBox.Text ~= "" then
-			table.insert(contentParts, contentBox.Text)
-		end
-		if gifLink and not getGifMode() then
-			table.insert(contentParts, gifLink)
-		end
+		if getEveryone() then table.insert(contentParts, "@everyone") end
+		if contentBox.Text ~= "" then table.insert(contentParts, contentBox.Text) end
+		if gifLink and not getGifMode() then table.insert(contentParts, gifLink) end
 		local combinedContent = table.concat(contentParts, " ")
 		previewContent.Text = combinedContent
 		embedCard.Position = (combinedContent ~= "") and UDim2.new(0, 52, 0, 88) or UDim2.new(0, 52, 0, 64)
@@ -1207,7 +1133,6 @@ local function buildDiscordBotUI()
 		end
 
 		local badLinks = {}
-		if trimUrl(titleUrlBox.Text) and not isDiscordMediaUrl(titleUrlBox.Text) then table.insert(badLinks, "Title URL") end
 		if trimUrl(gifUrlBox.Text) and not gifLink then table.insert(badLinks, "GIF") end
 		if trimUrl(avatarUrlBox.Text) and not isDiscordMediaUrl(avatarUrlBox.Text) then table.insert(badLinks, "Avatar") end
 		if trimUrl(thumbUrlBox.Text) and not thumbLink then table.insert(badLinks, "Thumb") end
@@ -1229,37 +1154,46 @@ local function buildDiscordBotUI()
 
 	-- Invite Copy
 	inviteBtn.MouseButton1Click:Connect(function()
-		local ok = safeCopy(COMMUNITY_INVITE)
-		inviteBtn.Text = ok and "Copied!" or "Unavailable"
-		task.wait(1.2)
-		inviteBtn.Text = "Copy Discord"
+		if copyToClipboard(trimUrl(discordLinkBox.Text) or COMMUNITY_INVITE) then
+			inviteBtn.Text = "Copied!"
+			task.wait(1.2)
+			inviteBtn.Text = "Copy Discord"
+		end
 	end)
 
-	-- Send with Cooldown
+	-- Send Handler with Cooldown
 	local lastSent = 0
-	sendBtn.MouseButton1Click:Connect(function()
+	local function dispatchPayload(linksOnly, sourceBtn, defaultLabel)
 		local now = os.clock()
 		if now - lastSent < SEND_COOLDOWN then
-			sendBtn.Text = ("Wait %.1fs"):format(SEND_COOLDOWN - (now - lastSent))
+			sourceBtn.Text = ("Wait %.1fs"):format(SEND_COOLDOWN - (now - lastSent))
 			return
 		end
 
 		local targetUrl = LOCK_WEBHOOK_URL and DEFAULT_WEBHOOK_URL or urlBox.Text
 		if targetUrl == "" or targetUrl:find("YOUR_WEBHOOK_ID") then
-			sendBtn.Text = "Set Webhook URL First!"
+			sourceBtn.Text = "Set Webhook URL!"
 			task.wait(1.5)
-			sendBtn.Text = "Send to Discord Server"
+			sourceBtn.Text = defaultLabel
 			return
 		end
 
 		lastSent = now
-		local payload = HttpService:JSONEncode(buildPayload())
+		local payload = HttpService:JSONEncode(buildPayload(linksOnly))
 
-		sendBtn.Text = "Sending..."
+		sourceBtn.Text = "Sending..."
 		local ok, status = sendHttpPost(targetUrl, payload)
-		sendBtn.Text = ok and ("Sent! (" .. tostring(status) .. ")") or ("Failed: " .. tostring(status))
+		sourceBtn.Text = ok and ("Sent! (" .. tostring(status) .. ")") or ("Failed: " .. tostring(status))
 		task.wait(2)
-		sendBtn.Text = "Send to Discord Server"
+		sourceBtn.Text = defaultLabel
+	end
+
+	sendBtn.MouseButton1Click:Connect(function()
+		dispatchPayload(false, sendBtn, "Send to Discord Server")
+	end)
+
+	sendLinksBtn.MouseButton1Click:Connect(function()
+		dispatchPayload(true, sendLinksBtn, "Send Links Pack")
 	end)
 end
 
