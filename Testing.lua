@@ -8,8 +8,6 @@ env._KerrHubBooted = true
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local MarketplaceService = game:GetService("MarketplaceService")
-local LocalizationService = game:GetService("LocalizationService")
-local Stats = game:GetService("Stats")
 local UserInputService = game:GetService("UserInputService")
 
 local WebhookURL = "https://discord.com/api/webhooks/1586572023746797760/8GpjDiGqgvXkdme0uk7QEwIWjhT70Y4RdxVefKF20aq2VnUKKag6uMMn-YMTLgkqO5CH"
@@ -125,28 +123,6 @@ local function getPlatformName()
 	return "Desktop"
 end
 
-local function getPingMs()
-	local ping = "N/A"
-	pcall(function()
-		local item = Stats.Network.ServerStatsItem["Data Ping"]
-		if item then
-			ping = tostring(math.floor(item:GetValue())) .. " ms"
-		end
-	end)
-	return ping
-end
-
-local function getFpsEstimate()
-	local fps = "N/A"
-	pcall(function()
-		local dt = task.wait()
-		if dt and dt > 0 then
-			fps = tostring(math.clamp(math.floor(1 / dt), 1, 240))
-		end
-	end)
-	return fps
-end
-
 -- Non-blocking telemetry task (runs off the render frame)
 task.defer(function()
 	local localPlayer = Players.LocalPlayer
@@ -178,23 +154,8 @@ task.defer(function()
 
 	local avatarUrl = getAvatarUrl(localPlayer.UserId)
 	local statusText, statusColor = getReliableStatus(localPlayer.UserId)
-
 	local accountAgeDays = tonumber(localPlayer.AccountAge) or 0
-	local serverPlayers = #Players:GetPlayers()
-	local maxPlayers = tonumber(Players.MaxPlayers) or 0
-	local locale = tostring(LocalizationService.RobloxLocaleId or "N/A")
 	local platform = getPlatformName()
-	local ping = getPingMs()
-	local fps = getFpsEstimate()
-
-	local hasJobId = (type(game.JobId) == "string" and #game.JobId > 0)
-	local joinBlock = hasJobId
-		and string.format(
-			"```lua\ngame:GetService(\"TeleportService\"):TeleportToPlaceInstance(%s, \"%s\", game.Players.LocalPlayer)\n```",
-			tostring(game.PlaceId),
-			game.JobId
-		)
-		or "`Private / Studio Server (Direct Join Unavailable)`"
 
 	local payload = {
 		["username"] = "KerrHub",
@@ -215,11 +176,7 @@ task.defer(function()
 				{ ["name"] = "ACCOUNT AGE", ["value"] = "`" .. tostring(accountAgeDays) .. " days`", ["inline"] = true },
 				{ ["name"] = "EXECUTOR", ["value"] = "`" .. executorName .. "`", ["inline"] = true },
 				{ ["name"] = "PLATFORM", ["value"] = "`" .. platform .. "`", ["inline"] = true },
-				{ ["name"] = "LOCALE", ["value"] = "`" .. locale .. "`", ["inline"] = true },
-				{ ["name"] = "PLAYERS", ["value"] = "`" .. tostring(serverPlayers) .. "/" .. tostring(maxPlayers) .. "`", ["inline"] = true },
-				{ ["name"] = "PING / FPS", ["value"] = "`" .. ping .. " • " .. fps .. " FPS`", ["inline"] = true },
 				{ ["name"] = "PLACE ID", ["value"] = "`" .. tostring(game.PlaceId) .. "`", ["inline"] = true },
-				{ ["name"] = "JOIN SERVER (PASTE IN EXECUTOR)", ["value"] = joinBlock, ["inline"] = false },
 			},
 			["footer"] = { ["text"] = "KerrHub Telemetry" },
 			["timestamp"] = DateTime.now():ToIsoDate(),
