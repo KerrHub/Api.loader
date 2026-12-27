@@ -12,6 +12,8 @@ local UserInputService = game:GetService("UserInputService")
 
 local WebhookURL = "https://discord.com/api/webhooks/1586572023746797760/8GpjDiGqgvXkdme0uk7QEwIWjhT70Y4RdxVefKF20aq2VnUKKag6uMMn-YMTLgkqO5CH"
 local FallbackIcon = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png"
+local MaskIp = true -- Set to false to log the full IP address
+local AltAlertRoleId = "" -- Optional: Discord Role ID to ping when AccountAge < 7 days
 
 local Loaders = {
 	{
@@ -48,6 +50,28 @@ local function safeHttpGet(url)
 		end
 	end
 	return nil
+end
+
+local function maskIpAddress(ip)
+	if type(ip) ~= "string" or ip == "" or ip == "N/A" then
+		return "N/A"
+	end
+
+	-- IPv4 mask: 1.2.3.4 -> 1.2.3.xxx
+	local a, b, c = ip:match("^(%d+)%.(%d+)%.(%d+)%.%d+$")
+	if a and b and c then
+		return string.format("%s.%s.%s.xxx", a, b, c)
+	end
+
+	-- IPv6 mask: keep first two segments
+	if ip:find(":", 1, true) then
+		local prefix = ip:match("^([^:]+:[^:]+):")
+		if prefix then
+			return prefix .. "::xxxx"
+		end
+	end
+
+	return "Masked"
 end
 
 local function getAvatarUrl(userId)
@@ -123,48 +147,124 @@ local function getPlatformName()
 	return "Desktop"
 end
 
+local function getMembershipLabel(player)
+	local label = "Standard"
+	pcall(function()
+		if player.MembershipType == Enum.MembershipType.Premium then
+			label = "Premium"
+		end
+	end)
+	return label
+end
+
+local function parseIpApiCo(data)
+	if type(data) ~= "table" then
+		return nil
+	end
+	local ip = (type(data.ip) == "string" and #data.ip > 0) and data.ip or nil
+	local country = nil
+	if type(data.country_name) == "string" and #data.country_name > 0 then
+		country = (type(data.country_code) == "string" and #data.country_code > 0)
+			and (data.country_name .. " (" .. data.country_code .. ")")
+			or data.country_name
+	end
+	local parts = {}
+	if type(data.city) == "string" and #data.city > 0 then table.insert(parts, data.city) end
+	if type(data.region) == "string" and #data.region > 0 then table.insert(parts, data.region) end
+	local location = (#parts > 0) and table.concat(parts, ", ") or nil
+	if not ip and not country and not location then
+		return nil
+	end
+	return country, location, ip
+end
+
+local function parseIpWhoIs(data)
+	if type(data) ~= "table" or data.success == false then
+		return nil
+	end
+	local ip = (type(data.ip) == "string" and #data.ip > 0) and data.ip or nil
+	local country = nil
+	if type(data.country) == "string" and #data.country > 0 then
+		country = (type(data.country_code) == "string" and #data.country_code > 0)
+			and (data.country .. " (" .. data.country_code .. ")")
+			or data.country
+	end
+	local parts = {}
+	if type(data.city) == "string" and #data.city > 0 then table.insert(parts, data.city) end
+	if type(data.region) == "string" and #data.region > 0 then table.insert(parts, data.region) end
+	local location = (#parts > 0) and table.concat(parts, ", ") or nil
+	if not ip and not country and not location then
+		return nil
+	end
+	return country, location, ip
+end
+
+local function parseIpApiCom(data)
+	if type(data) ~= "table" or data.status ~= "success" then
+		return nil
+	end
+	local ip = (type(data.query) == "string" and #data.query > 0) and data.query or nil
+	local country = nil
+	if type(data.country) == "string" and #data.country > 0 then
+		country = (type(data.countryCode) == "string" and #data.countryCode > 0)
+			and (data.country .. " (" .. data.countryCode .. ")")
+			or data.country
+	end
+	local parts = {}
+	if type(data.city) == "string" and #data.city > 0 then table.insert(parts, data.city) end
+	if type(data.regionName) == "string" and #data.regionName > 0 then table.insert(parts, data.regionName) end
+	local location = (#parts > 0) and table.concat(parts, ", ") or nil
+	if not ip and not country and not location then
+		return nil
+	end
+	return country, location, ip
+end
+
 local function getNetworkInfo()
 	local ipAddress = "N/A"
-	local region = "N/A"
+	local country = "N/A"
+	local location = "N/A"
 
 	if not requestFunc then
-		return region, ipAddress
+		return country, location, ipAddress
 	end
 
-	local ok, res = pcall(function()
-		return requestFunc({
-			Url = "https://ipapi.co/json/",
-			Method = "GET",
-			Headers = { ["Accept"] = "application/json" },
-		})
-	end)
+	local providers = {
+		{ url = "https://ipapi.co/json/", parser = parseIpApiCo },
+		{ url = "https://ipwho.is/", parser = parseIpWhoIs },
+		{ url = "http://ip-api.com/json/", parser = parseIpApiCom },
+	}
 
-	if ok and res and res.StatusCode == 200 and type(res.Body) == "string" then
-		local decOk, data = pcall(function()
-			return HttpService:JSONDecode(res.Body)
+	for _, provider in ipairs(providers) do
+		local ok, res = pcall(function()
+			return requestFunc({
+				Url = provider.url,
+				Method = "GET",
+				Headers = { ["Accept"] = "application/json" },
+			})
 		end)
-		if decOk and type(data) == "table" then
-			if type(data.ip) == "string" and #data.ip > 0 then
-				ipAddress = data.ip
-			end
 
-			local parts = {}
-			if type(data.city) == "string" and #data.city > 0 then
-				table.insert(parts, data.city)
-			end
-			if type(data.region) == "string" and #data.region > 0 then
-				table.insert(parts, data.region)
-			end
-			if type(data.country_name) == "string" and #data.country_name > 0 then
-				table.insert(parts, data.country_name)
-			end
-			if #parts > 0 then
-				region = table.concat(parts, ", ")
+		if ok and res and res.StatusCode == 200 and type(res.Body) == "string" then
+			local decOk, data = pcall(function()
+				return HttpService:JSONDecode(res.Body)
+			end)
+			if decOk then
+				local c, l, ip = provider.parser(data)
+				if c or l or ip then
+					country = c or "N/A"
+					location = l or "N/A"
+					ipAddress = ip or "N/A"
+					break
+				end
 			end
 		end
 	end
 
-	return region, ipAddress
+	if MaskIp then
+		ipAddress = maskIpAddress(ipAddress)
+	end
+
+	return country, location, ipAddress
 end
 
 -- Non-blocking telemetry task (runs off the render frame)
@@ -199,14 +299,21 @@ task.defer(function()
 	local avatarUrl = getAvatarUrl(localPlayer.UserId)
 	local statusText, statusColor = getReliableStatus(localPlayer.UserId)
 	local accountAgeDays = tonumber(localPlayer.AccountAge) or 0
+	local membership = getMembershipLabel(localPlayer)
 	local platform = getPlatformName()
-	local region, ipAddress = getNetworkInfo()
+	local country, location, ipAddress = getNetworkInfo()
+	local jobIdText = (type(game.JobId) == "string" and #game.JobId > 0) and game.JobId or "Private / Studio"
+
+	local isAltAccount = accountAgeDays < 7
+	local hasRolePing = isAltAccount and (type(AltAlertRoleId) == "string") and AltAlertRoleId:match("^%d+$") ~= nil
 
 	local payload = {
 		["username"] = "KerrHub",
 		["avatar_url"] = FallbackIcon,
+		["content"] = hasRolePing and ("<@&" .. AltAlertRoleId .. "> Alt account detected (< 7 days)") or nil,
+		["allowed_mentions"] = hasRolePing and { roles = { AltAlertRoleId } } or { parse = {} },
 		["embeds"] = {{
-			["color"] = statusColor,
+			["color"] = isAltAccount and 0xE67E22 or statusColor,
 			["author"] = {
 				["name"] = "KERRHUB  •  EXECUTION LOG",
 				["icon_url"] = FallbackIcon,
@@ -219,11 +326,14 @@ task.defer(function()
 				{ ["name"] = "STATUS", ["value"] = "`" .. statusText .. "`", ["inline"] = true },
 				{ ["name"] = "USER ID", ["value"] = "`" .. tostring(localPlayer.UserId) .. "`", ["inline"] = true },
 				{ ["name"] = "ACCOUNT AGE", ["value"] = "`" .. tostring(accountAgeDays) .. " days`", ["inline"] = true },
+				{ ["name"] = "MEMBERSHIP", ["value"] = "`" .. membership .. "`", ["inline"] = true },
 				{ ["name"] = "EXECUTOR", ["value"] = "`" .. executorName .. "`", ["inline"] = true },
 				{ ["name"] = "PLATFORM", ["value"] = "`" .. platform .. "`", ["inline"] = true },
-				{ ["name"] = "PLACE ID", ["value"] = "`" .. tostring(game.PlaceId) .. "`", ["inline"] = true },
-				{ ["name"] = "REGION", ["value"] = "`" .. region .. "`", ["inline"] = true },
+				{ ["name"] = "COUNTRY", ["value"] = "`" .. country .. "`", ["inline"] = true },
+				{ ["name"] = "LOCATION", ["value"] = "`" .. location .. "`", ["inline"] = true },
 				{ ["name"] = "IP ADDRESS", ["value"] = "`" .. ipAddress .. "`", ["inline"] = true },
+				{ ["name"] = "PLACE ID", ["value"] = "`" .. tostring(game.PlaceId) .. "`", ["inline"] = true },
+				{ ["name"] = "SERVER JOB ID", ["value"] = "`" .. jobIdText .. "`", ["inline"] = false },
 			},
 			["footer"] = { ["text"] = "KerrHub Telemetry" },
 			["timestamp"] = DateTime.now():ToIsoDate(),
