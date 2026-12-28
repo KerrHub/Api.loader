@@ -1,248 +1,150 @@
 local KERRHUB = loadstring(game:HttpGet("https://raw.githubusercontent.com/KerrHub/Kerrhub_Library.lua/refs/heads/main/KERRHUB_Library.lua"))()
 
-local Players = game:GetService("Players")
+local Window = KERRHUB:CreateWindow({
+	Title = "KERR HUB",
+	Icon = "rocket",
+	Credit = "",
+	Size = Vector2.new(640, 430),
+})
+
+-- HD Graphics Module (pichhla script ya GitHub loader)
 local Lighting = game:GetService("Lighting")
 local Workspace = game:GetService("Workspace")
 local TweenService = game:GetService("TweenService")
 
-local LocalPlayer = Players.LocalPlayer
+local HDGraphics = { Enabled = false, Preset = "Ultra" }
+local backup, createdObjects = {}, {}
 
-local function getHumanoid()
-	local character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
-	return character:WaitForChild("Humanoid")
-end
-
--- HD Graphics controller (safe backup + restore)
-local HDGraphics = {
-	Enabled = false,
-	Preset = "Ultra",
-	Backup = nil,
-	Created = {},
-}
-
-local Presets = {
-	Balanced = {
-		Brightness = 2.0,
-		Exposure = 0.05,
-		ClockTime = 16.5,
-		Bloom = 0.25,
-		Contrast = 0.08,
-		Saturation = 0.08,
-		SunRays = 0.10,
-		FogDensity = 0.14,
-		DOF = false,
-	},
-	Ultra = {
-		Brightness = 2.4,
-		Exposure = 0.12,
-		ClockTime = 17.6,
-		Bloom = 0.45,
-		Contrast = 0.16,
-		Saturation = 0.14,
-		SunRays = 0.18,
-		FogDensity = 0.22,
-		DOF = true,
-	},
-	Cinematic = {
-		Brightness = 2.7,
-		Exposure = 0.20,
-		ClockTime = 18.2,
-		Bloom = 0.60,
-		Contrast = 0.24,
-		Saturation = 0.18,
-		SunRays = 0.26,
-		FogDensity = 0.28,
-		DOF = true,
-	},
-}
-
-local function clearHDObjects()
-	for _, obj in ipairs(HDGraphics.Created) do
-		if obj and obj.Parent then
-			obj:Destroy()
-		end
+local function saveOriginalState()
+	if next(backup) ~= nil then return end
+	backup.Lighting = {
+		Technology = Lighting.Technology,
+		GlobalShadows = Lighting.GlobalShadows,
+		Brightness = Lighting.Brightness,
+		ExposureCompensation = Lighting.ExposureCompensation,
+		EnvironmentDiffuseScale = Lighting.EnvironmentDiffuseScale,
+		EnvironmentSpecularScale = Lighting.EnvironmentSpecularScale,
+		ShadowSoftness = Lighting.ShadowSoftness,
+		ClockTime = Lighting.ClockTime,
+		GeographicLatitude = Lighting.GeographicLatitude,
+	}
+	local terrain = Workspace:FindFirstChildOfClass("Terrain")
+	if terrain then
+		backup.Terrain = {
+			WaterWaveSize = terrain.WaterWaveSize,
+			WaterWaveSpeed = terrain.WaterWaveSpeed,
+			WaterReflectance = terrain.WaterReflectance,
+			WaterTransparency = terrain.WaterTransparency,
+		}
 	end
-	table.clear(HDGraphics.Created)
 end
 
-local function trackHD(inst, parent)
+local function clearCreatedEffects()
+	for _, obj in ipairs(createdObjects) do
+		if obj and obj.Parent then obj:Destroy() end
+	end
+	table.clear(createdObjects)
+end
+
+local function track(inst, parent)
 	inst.Parent = parent
-	table.insert(HDGraphics.Created, inst)
+	table.insert(createdObjects, inst)
 	return inst
 end
 
-function HDGraphics:Enable(presetName)
-	local name = presetName or self.Preset
-	local cfg = Presets[name] or Presets.Ultra
-	self.Preset = name
-
-	if not self.Backup then
-		local terrain = Workspace:FindFirstChildOfClass("Terrain")
-		self.Backup = {
-			Technology = Lighting.Technology,
-			GlobalShadows = Lighting.GlobalShadows,
-			Brightness = Lighting.Brightness,
-			ExposureCompensation = Lighting.ExposureCompensation,
-			ClockTime = Lighting.ClockTime,
-			ShadowSoftness = Lighting.ShadowSoftness,
-			WaterWaveSize = terrain and terrain.WaterWaveSize,
-			WaterWaveSpeed = terrain and terrain.WaterWaveSpeed,
-			WaterReflectance = terrain and terrain.WaterReflectance,
-			WaterTransparency = terrain and terrain.WaterTransparency,
-		}
+local function applyPresetConfig(preset)
+	local cfg = {
+		Brightness = 2.4, Exposure = 0.12, ClockTime = 17.6,
+		BloomIntensity = 0.45, BloomSize = 24, BloomThreshold = 1.15,
+		Contrast = 0.16, Saturation = 0.14, Tint = Color3.fromRGB(255, 248, 238),
+		SunRaysIntensity = 0.18, SunRaysSpread = 0.72, HazeDensity = 0.22,
+		Glare = 0.15, DOFEnabled = true,
+	}
+	if preset == "Balanced" then
+		cfg.Brightness, cfg.Exposure, cfg.BloomIntensity = 2.0, 0.05, 0.25
+		cfg.Contrast, cfg.Saturation, cfg.SunRaysIntensity, cfg.DOFEnabled = 0.08, 0.08, 0.10, false
+	elseif preset == "Cinematic" then
+		cfg.Brightness, cfg.Exposure, cfg.ClockTime = 2.7, 0.20, 18.2
+		cfg.BloomIntensity, cfg.Contrast, cfg.Saturation = 0.60, 0.24, 0.18
+		cfg.Tint, cfg.SunRaysIntensity, cfg.DOFEnabled = Color3.fromRGB(255, 226, 200), 0.26, true
 	end
+	return cfg
+end
 
-	clearHDObjects()
+function HDGraphics:Enable(preset)
+	if preset then self.Preset = preset end
+	saveOriginalState()
+	clearCreatedEffects()
+	local cfg = applyPresetConfig(self.Preset)
 
-	pcall(function()
-		Lighting.Technology = Enum.Technology.Future
-	end)
+	pcall(function() Lighting.Technology = Enum.Technology.Future end)
 	Lighting.GlobalShadows = true
 	Lighting.ShadowSoftness = 0.25
+	Lighting.EnvironmentDiffuseScale = 1
+	Lighting.EnvironmentSpecularScale = 1
+	Lighting.GeographicLatitude = 32
 
-	TweenService:Create(
-		Lighting,
-		TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{
-			Brightness = cfg.Brightness,
-			ExposureCompensation = cfg.Exposure,
-			ClockTime = cfg.ClockTime,
-		}
-	):Play()
+	TweenService:Create(Lighting, TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Brightness = cfg.Brightness,
+		ExposureCompensation = cfg.Exposure,
+		ClockTime = cfg.ClockTime,
+	}):Play()
 
-	local atmo = trackHD(Instance.new("Atmosphere"), Lighting)
-	atmo.Name = "KerrHub_Atmosphere"
-	atmo.Density = cfg.FogDensity
-	atmo.Haze = 1.4
-	atmo.Glare = 0.15
+	local atmo = track(Instance.new("Atmosphere"), Lighting)
+	atmo.Name, atmo.Density, atmo.Glare, atmo.Haze = "KerrHub_Atmosphere", cfg.HazeDensity, cfg.Glare, 1.4
 
-	local bloom = trackHD(Instance.new("BloomEffect"), Lighting)
-	bloom.Name = "KerrHub_Bloom"
-	bloom.Intensity = cfg.Bloom
-	bloom.Size = 24
-	bloom.Threshold = 1.15
+	local bloom = track(Instance.new("BloomEffect"), Lighting)
+	bloom.Name, bloom.Intensity, bloom.Size, bloom.Threshold = "KerrHub_Bloom", cfg.BloomIntensity, cfg.BloomSize, cfg.BloomThreshold
 
-	local cc = trackHD(Instance.new("ColorCorrectionEffect"), Lighting)
-	cc.Name = "KerrHub_ColorCorrection"
-	cc.Contrast = cfg.Contrast
-	cc.Saturation = cfg.Saturation
-	cc.TintColor = name == "Cinematic" and Color3.fromRGB(255, 226, 200) or Color3.fromRGB(255, 248, 238)
+	local cc = track(Instance.new("ColorCorrectionEffect"), Lighting)
+	cc.Name, cc.Contrast, cc.Saturation, cc.TintColor = "KerrHub_ColorCorrection", cfg.Contrast, cfg.Saturation, cfg.Tint
 
-	local rays = trackHD(Instance.new("SunRaysEffect"), Lighting)
-	rays.Name = "KerrHub_SunRays"
-	rays.Intensity = cfg.SunRays
-	rays.Spread = 0.72
+	local sun = track(Instance.new("SunRaysEffect"), Lighting)
+	sun.Name, sun.Intensity, sun.Spread = "KerrHub_SunRays", cfg.SunRaysIntensity, cfg.SunRaysSpread
 
-	if cfg.DOF then
-		local dof = trackHD(Instance.new("DepthOfFieldEffect"), Lighting)
-		dof.Name = "KerrHub_DOF"
-		dof.FarIntensity = 0.22
-		dof.FocusDistance = 45
-		dof.InFocusRadius = 30
-		dof.NearIntensity = 0.05
+	if cfg.DOFEnabled then
+		local dof = track(Instance.new("DepthOfFieldEffect"), Lighting)
+		dof.Name, dof.FarIntensity, dof.FocusDistance, dof.InFocusRadius = "KerrHub_DOF", 0.22, 45, 30
 	end
 
 	local terrain = Workspace:FindFirstChildOfClass("Terrain")
 	if terrain then
-		terrain.WaterWaveSize = 0.18
-		terrain.WaterWaveSpeed = 14
-		terrain.WaterReflectance = 0.85
-		terrain.WaterTransparency = 0.12
+		terrain.WaterWaveSize, terrain.WaterWaveSpeed, terrain.WaterReflectance, terrain.WaterTransparency = 0.18, 14, 0.85, 0.12
 	end
-
 	self.Enabled = true
 end
 
 function HDGraphics:Disable()
-	clearHDObjects()
-	local b = self.Backup
-	if b then
-		pcall(function()
-			Lighting.Technology = b.Technology
-		end)
-		Lighting.GlobalShadows = b.GlobalShadows
-		Lighting.Brightness = b.Brightness
-		Lighting.ExposureCompensation = b.ExposureCompensation
-		Lighting.ClockTime = b.ClockTime
-		Lighting.ShadowSoftness = b.ShadowSoftness
-
-		local terrain = Workspace:FindFirstChildOfClass("Terrain")
-		if terrain and b.WaterWaveSize then
-			terrain.WaterWaveSize = b.WaterWaveSize
-			terrain.WaterWaveSpeed = b.WaterWaveSpeed
-			terrain.WaterReflectance = b.WaterReflectance
-			terrain.WaterTransparency = b.WaterTransparency
+	clearCreatedEffects()
+	if backup.Lighting then
+		for k, v in pairs(backup.Lighting) do
+			pcall(function() Lighting[k] = v end)
 		end
+	end
+	local terrain = Workspace:FindFirstChildOfClass("Terrain")
+	if terrain and backup.Terrain then
+		for k, v in pairs(backup.Terrain) do terrain[k] = v end
 	end
 	self.Enabled = false
 end
 
--- UI Window (using KERRHUB)
-local Window = KERRHUB:CreateWindow({
-	Title = "My Hub",
-	Icon = "rocket",
-	Credit = "Below",
-	Size = Vector2.new(640, 430),
-})
-
-local Main = Window:AddTab({ Name = "Main", Icon = "home" })
-
-local Player = Main:AddSection({ Name = "Player", Icon = "user" })
-Player:AddSlider({
-	Name = "Walk speed",
-	Min = 16,
-	Max = 120,
-	Default = 16,
-	Callback = function(speed)
-		local hum = getHumanoid()
-		if hum then
-			hum.WalkSpeed = speed
-		end
-	end,
-})
-Player:AddButton({
-	Name = "Jump",
-	Callback = function()
-		local hum = getHumanoid()
-		if hum then
-			hum.Jump = true
-		end
-	end,
-})
-
-local Sky = Main:AddSection({ Name = "Sky", Icon = "sun", Side = "Right" })
-Sky:AddToggle({
-	Name = "Daytime",
-	Callback = function(on)
-		Lighting.ClockTime = on and 11 or 23
-	end,
-})
-Sky:AddDropdown({
-	Name = "HD Preset",
-	Options = { "Balanced", "Ultra", "Cinematic" },
-	Default = "Ultra",
-	Callback = function(selected)
-		HDGraphics.Preset = selected
-		if HDGraphics.Enabled then
-			HDGraphics:Enable(selected)
-		end
-	end,
-})
-Sky:AddToggle({
-	Name = "HD Graphics",
-	Callback = function(on)
-		if on then
-			HDGraphics:Enable(HDGraphics.Preset)
-		else
-			HDGraphics:Disable()
-		end
-	end,
-})
-Sky:AddButton({
-	Name = "Copy Discord Invite",
-	Callback = function()
-		if setclipboard then
-			setclipboard("https://discord.gg/QxRKp9wNeE")
-		end
-	end,
-})
+-- Library ke exact method names (AddTab / AddToggle / AddDropdown / AddButton) aapki library ke hisaab se adjust kar lena
+local VisualsTab = Window.AddTab and Window:AddTab("Visuals", "palette") or nil
+if VisualsTab then
+	if VisualsTab.AddDropdown then
+		VisualsTab:AddDropdown("HD Preset", { "Balanced", "Ultra", "Cinematic" }, function(selected)
+			HDGraphics.Preset = selected
+			if HDGraphics.Enabled then HDGraphics:Enable(selected) end
+		end)
+	end
+	if VisualsTab.AddToggle then
+		VisualsTab:AddToggle("HD Graphics", false, function(state)
+			if state then HDGraphics:Enable() else HDGraphics:Disable() end
+		end)
+	end
+	if VisualsTab.AddButton then
+		VisualsTab:AddButton("Copy Discord", function()
+			if setclipboard then setclipboard("https://discord.gg/QxRKp9wNeE") end
+		end)
+	end
+end
