@@ -3,7 +3,7 @@ local KERRHUB = loadstring(game:HttpGet("https://raw.githubusercontent.com/KerrH
 local Window = KERRHUB:CreateWindow({
 	Title = "KERR HUB",
 	Icon = "rocket",
-	Credit = "",
+	Credit = "finn",
 	Size = Vector2.new(640, 430),
 })
 
