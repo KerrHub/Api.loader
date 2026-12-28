@@ -1,24 +1,15 @@
-local LIBRARY_URL = "https://raw.githubusercontent.com/KerrHub/Kerrhub_Library.lua/refs/heads/main/KerrHub/Kerrhub_Library.lua"
-local ICONS_URL = "https://raw.githubusercontent.com/KerrHub/Kerrhub_Library.lua/refs/heads/main/KerrhubIcons.lua"
-
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local Camera = workspace.CurrentCamera
-
-local LocalPlayer = Players.LocalPlayer
-local hasDrawing = type(Drawing) == "table" and type(Drawing.new) == "function"
-
-local ok, UI = pcall(function()
-	return loadstring(game:HttpGet(LIBRARY_URL))()
-end)
-
-if not ok or type(UI) ~= "table" then
-	warn("[KerrhubUI] Failed to load library:", UI)
+if getgenv().MyHubLoaded then
 	return
 end
+getgenv().MyHubLoaded = true
 
-if type(UI.SetIconsSource) == "function" then
-	pcall(UI.SetIconsSource, UI, ICONS_URL)
+local ok, UI = pcall(function()
+	return loadstring(game:HttpGet("https://raw.githubusercontent.com/KerrHub/Kerrhub_Library.lua/refs/heads/main/KerrHub/Kerrhub_Library.lua"))()
+end)
+if not ok or type(UI) ~= "table" then
+	warn("[KerrhubUI] Failed to load library:", UI)
+	getgenv().MyHubLoaded = nil
+	return
 end
 
 local Win = UI:CreateWindow({
@@ -26,364 +17,584 @@ local Win = UI:CreateWindow({
 	Name = "MyHubUI",
 	Theme = "Noctra",
 	Author = "v1.0.0",
-	IconsUrl = ICONS_URL
+	IconsUrl = "https://raw.githubusercontent.com/KerrHub/Kerrhub_Library.lua/refs/heads/main/KerrhubIcons.lua"
 })
 
-local function notify(title, description)
-	if Win and type(Win.CreateNotification) == "function" then
-		pcall(function()
-			Win:CreateNotification({ Title = title, Description = description })
-		end)
-	end
-end
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
 
--- ESP configuration (12 features + color & fill controls)
-local ESP = {
-	Enabled = false,
-	Box = true,
-	CornerBox = false,
-	FilledBox = false,
-	Outline = true,
-	Names = true,
-	Distance = true,
-	HealthBar = true,
-	HealthText = false,
-	Tracers = false,
-	HeadDot = false,
-	Skeleton = false,
-	TeamCheck = true,
-	MaxDistance = 1500,
-	BoxColor = Color3.fromRGB(255, 90, 90),
-	SkeletonColor = Color3.fromRGB(255, 255, 255),
-	TracerColor = Color3.fromRGB(255, 190, 90),
-	FillTransparency = 0.2,
-	TextSize = 13
+-- Config paths (executor filesystem)
+local CONFIG_FOLDER = "KerrHub/MyHubUI"
+local CONFIG_FILE = CONFIG_FOLDER .. "/config.json"
+
+local Defaults = {
+	AutoFarm = false,
+	WalkSpeed = 16,
+	JumpPower = 50,
+	InfiniteJump = false,
+	ToggleKey = "RightShift",
+	EspEnabled = false,
+	EspShowNames = true,
+	EspShowDistance = true,
+	EspColor = { 0, 255, 170 }
 }
 
-local function toColor3(val, fallback)
-	if typeof(val) == "Color3" then
-		return val
-	end
-	if type(val) == "table" then
-		local r = val.R or val.r or val[1] or 255
-		local g = val.G or val.g or val[2] or 255
-		local b = val.B or val.b or val[3] or 255
-		if r > 1 or g > 1 or b > 1 then
-			return Color3.fromRGB(math.clamp(r, 0, 255), math.clamp(g, 0, 255), math.clamp(b, 0, 255))
-		end
-		return Color3.new(math.clamp(r, 0, 1), math.clamp(g, 0, 1), math.clamp(b, 0, 1))
-	end
-	return fallback
+local State = {
+	AutoFarm = Defaults.AutoFarm,
+	WalkSpeed = Defaults.WalkSpeed,
+	JumpPower = Defaults.JumpPower,
+	InfiniteJump = Defaults.InfiniteJump,
+	ToggleKey = Defaults.ToggleKey,
+	EspEnabled = Defaults.EspEnabled,
+	EspShowNames = Defaults.EspShowNames,
+	EspShowDistance = Defaults.EspShowDistance,
+	EspColor = { Defaults.EspColor[1], Defaults.EspColor[2], Defaults.EspColor[3] }
+}
+
+local function getEspColor3()
+	return Color3.fromRGB(State.EspColor[1], State.EspColor[2], State.EspColor[3])
 end
 
-local Cache = {}
-
-local function newDraw(kind, props)
-	if not hasDrawing then return nil end
-	local obj = Drawing.new(kind)
-	for k, v in pairs(props) do
-		obj[k] = v
-	end
-	return obj
-end
-
-local function createEntry(player)
-	if not hasDrawing then return nil end
-	local bones = {}
-	for i = 1, 10 do
-		bones[i] = newDraw("Line", { Thickness = 1.5, Visible = false })
-	end
-
-	return {
-		boxOutline = newDraw("Square", { Thickness = 3, Filled = false, Color = Color3.new(0, 0, 0), Visible = false }),
-		box = newDraw("Square", { Thickness = 1.5, Filled = false, Color = ESP.BoxColor, Visible = false }),
-		fill = newDraw("Square", { Filled = true, Color = ESP.BoxColor, Transparency = ESP.FillTransparency, Visible = false }),
-		corners = {
-			newDraw("Line", { Thickness = 2, Visible = false }),
-			newDraw("Line", { Thickness = 2, Visible = false }),
-			newDraw("Line", { Thickness = 2, Visible = false }),
-			newDraw("Line", { Thickness = 2, Visible = false }),
-			newDraw("Line", { Thickness = 2, Visible = false }),
-			newDraw("Line", { Thickness = 2, Visible = false }),
-			newDraw("Line", { Thickness = 2, Visible = false }),
-			newDraw("Line", { Thickness = 2, Visible = false }),
-		},
-		hpBg = newDraw("Line", { Thickness = 4, Color = Color3.new(0, 0, 0), Visible = false }),
-		hpBar = newDraw("Line", { Thickness = 2, Visible = false }),
-		name = newDraw("Text", { Center = true, Outline = true, Size = ESP.TextSize, Color = Color3.new(1, 1, 1), Visible = false }),
-		dist = newDraw("Text", { Center = true, Outline = true, Size = ESP.TextSize - 1, Color = Color3.fromRGB(210, 210, 210), Visible = false }),
-		hpText = newDraw("Text", { Center = false, Outline = true, Size = ESP.TextSize - 1, Color = Color3.fromRGB(120, 255, 140), Visible = false }),
-		tracer = newDraw("Line", { Thickness = 1.2, Visible = false }),
-		headDot = newDraw("Circle", { NumSides = 16, Radius = 4, Thickness = 1.5, Filled = false, Visible = false }),
-		bones = bones,
-		player = player
+local function setEspColorFromColor3(col)
+	if typeof(col) ~= "Color3" then return end
+	State.EspColor = {
+		math.clamp(math.round(col.R * 255), 0, 255),
+		math.clamp(math.round(col.G * 255), 0, 255),
+		math.clamp(math.round(col.B * 255), 0, 255)
 	}
 end
 
-local function hideEntry(e)
-	if not e then return end
-	for _, k in ipairs({ "boxOutline", "box", "fill", "hpBg", "hpBar", "name", "dist", "hpText", "tracer", "headDot" }) do
-		if e[k] then e[k].Visible = false end
+-- Helper to safely call library methods if a version differs
+local function safeCall(obj, method, ...)
+	local fn = obj and obj[method]
+	if type(fn) == "function" then
+		return pcall(fn, obj, ...)
 	end
-	for _, l in ipairs(e.corners) do l.Visible = false end
-	for _, l in ipairs(e.bones) do l.Visible = false end
+	return false, "Missing method: " .. tostring(method)
 end
 
-local function removeEntry(player)
-	local e = Cache[player]
-	if not e then return end
-	hideEntry(e)
-	for _, k in ipairs({ "boxOutline", "box", "fill", "hpBg", "hpBar", "name", "dist", "hpText", "tracer", "headDot" }) do
-		if e[k] then pcall(function() e[k]:Remove() end) end
+local function notify(title, content)
+	if type(UI.Notify) == "function" then
+		pcall(UI.Notify, UI, { Title = title, Content = content, Duration = 3 })
+	elseif type(Win.Notify) == "function" then
+		pcall(Win.Notify, Win, { Title = title, Content = content, Duration = 3 })
+	else
+		print(string.format("[%s] %s", title, content))
 	end
-	for _, l in ipairs(e.corners) do pcall(function() l:Remove() end) end
-	for _, l in ipairs(e.bones) do pcall(function() l:Remove() end) end
-	Cache[player] = nil
 end
 
-local function getPairs(char)
-	if char:FindFirstChild("UpperTorso") then
-		return {
-			{ "Head", "UpperTorso" }, { "UpperTorso", "LowerTorso" },
-			{ "UpperTorso", "LeftUpperArm" }, { "LeftUpperArm", "LeftLowerArm" },
-			{ "UpperTorso", "RightUpperArm" }, { "RightUpperArm", "RightLowerArm" },
-			{ "LowerTorso", "LeftUpperLeg" }, { "LeftUpperLeg", "LeftLowerLeg" },
-			{ "LowerTorso", "RightUpperLeg" }, { "RightUpperLeg", "RightLowerLeg" },
+-- Filesystem capability checks
+local hasFs = (type(isfolder) == "function")
+	and (type(makefolder) == "function")
+	and (type(isfile) == "function")
+	and (type(readfile) == "function")
+	and (type(writefile) == "function")
+
+local function ensureConfigFolder()
+	if not hasFs then return false end
+	local parts = string.split(CONFIG_FOLDER, "/")
+	local current = ""
+	for _, part in ipairs(parts) do
+		current = current == "" and part or (current .. "/" .. part)
+		if not isfolder(current) then
+			pcall(makefolder, current)
+		end
+	end
+	return isfolder(CONFIG_FOLDER)
+end
+
+local function sanitizeState(raw)
+	if type(raw) ~= "table" then return end
+	if type(raw.AutoFarm) == "boolean" then State.AutoFarm = raw.AutoFarm end
+	if type(raw.WalkSpeed) == "number" then State.WalkSpeed = math.clamp(raw.WalkSpeed, 16, 120) end
+	if type(raw.JumpPower) == "number" then State.JumpPower = math.clamp(raw.JumpPower, 50, 200) end
+	if type(raw.InfiniteJump) == "boolean" then State.InfiniteJump = raw.InfiniteJump end
+	if type(raw.ToggleKey) == "string" and Enum.KeyCode[raw.ToggleKey] then
+		State.ToggleKey = raw.ToggleKey
+	end
+	if type(raw.EspEnabled) == "boolean" then State.EspEnabled = raw.EspEnabled end
+	if type(raw.EspShowNames) == "boolean" then State.EspShowNames = raw.EspShowNames end
+	if type(raw.EspShowDistance) == "boolean" then State.EspShowDistance = raw.EspShowDistance end
+	if type(raw.EspColor) == "table" and #raw.EspColor >= 3 then
+		State.EspColor = {
+			math.clamp(tonumber(raw.EspColor[1]) or Defaults.EspColor[1], 0, 255),
+			math.clamp(tonumber(raw.EspColor[2]) or Defaults.EspColor[2], 0, 255),
+			math.clamp(tonumber(raw.EspColor[3]) or Defaults.EspColor[3], 0, 255)
 		}
 	end
-	return {
-		{ "Head", "Torso" }, { "Torso", "Left Arm" }, { "Torso", "Right Arm" },
-		{ "Torso", "Left Leg" }, { "Torso", "Right Leg" },
+end
+
+local function saveConfig()
+	if not hasFs then
+		notify("Config", "Executor filesystem APIs unavailable.")
+		return false
+	end
+	if not ensureConfigFolder() then
+		notify("Config", "Failed to create config folder.")
+		return false
+	end
+
+	local payload = {
+		AutoFarm = State.AutoFarm,
+		WalkSpeed = State.WalkSpeed,
+		JumpPower = State.JumpPower,
+		InfiniteJump = State.InfiniteJump,
+		ToggleKey = State.ToggleKey,
+		EspEnabled = State.EspEnabled,
+		EspShowNames = State.EspShowNames,
+		EspShowDistance = State.EspShowDistance,
+		EspColor = State.EspColor
+	}
+
+	local okEncode, encoded = pcall(function()
+		return HttpService:JSONEncode(payload)
+	end)
+	if not okEncode then
+		notify("Config", "Failed to encode JSON.")
+		return false
+	end
+
+	local okWrite, err = pcall(writefile, CONFIG_FILE, encoded)
+	if not okWrite then
+		notify("Config", "Save failed: " .. tostring(err))
+		return false
+	end
+
+	notify("Config", "Saved to " .. CONFIG_FILE)
+	return true
+end
+
+local function loadConfig(silent)
+	if not hasFs then
+		if not silent then notify("Config", "Executor filesystem APIs unavailable.") end
+		return false
+	end
+	if not isfile(CONFIG_FILE) then
+		if not silent then notify("Config", "No saved config found.") end
+		return false
+	end
+
+	local okRead, rawText = pcall(readfile, CONFIG_FILE)
+	if not okRead or type(rawText) ~= "string" then
+		if not silent then notify("Config", "Failed to read config file.") end
+		return false
+	end
+
+	local okDecode, decoded = pcall(function()
+		return HttpService:JSONDecode(rawText)
+	end)
+	if not okDecode or type(decoded) ~= "table" then
+		if not silent then notify("Config", "Invalid JSON in config file.") end
+		return false
+	end
+
+	sanitizeState(decoded)
+	if not silent then
+		notify("Config", "Loaded from " .. CONFIG_FILE)
+	end
+	return true
+end
+
+local function resetConfig()
+	State.AutoFarm = Defaults.AutoFarm
+	State.WalkSpeed = Defaults.WalkSpeed
+	State.JumpPower = Defaults.JumpPower
+	State.InfiniteJump = Defaults.InfiniteJump
+	State.ToggleKey = Defaults.ToggleKey
+	State.EspEnabled = Defaults.EspEnabled
+	State.EspShowNames = Defaults.EspShowNames
+	State.EspShowDistance = Defaults.EspShowDistance
+	State.EspColor = { Defaults.EspColor[1], Defaults.EspColor[2], Defaults.EspColor[3] }
+	notify("Config", "State reset to defaults.")
+end
+
+-- Load saved config before building UI so initial values match
+local configLoaded = loadConfig(true)
+
+-- Character stat helper
+local function applyCharacterStats(char)
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not hum then return end
+	hum.WalkSpeed = State.WalkSpeed
+	hum.UseJumpPower = true
+	hum.JumpPower = State.JumpPower
+end
+
+if LocalPlayer.Character then
+	applyCharacterStats(LocalPlayer.Character)
+end
+LocalPlayer.CharacterAdded:Connect(function(char)
+	task.wait(0.1)
+	applyCharacterStats(char)
+end)
+
+-- ESP Module (Highlight + BillboardGui)
+local EspEntries = {}
+local espFolder = Instance.new("Folder")
+espFolder.Name = "KerrHub_ESP"
+espFolder.Parent = game:GetService("CoreGui")
+
+local function clearPlayerEsp(player)
+	local entry = EspEntries[player]
+	if not entry then return end
+	if entry.Highlight then entry.Highlight:Destroy() end
+	if entry.Billboard then entry.Billboard:Destroy() end
+	EspEntries[player] = nil
+end
+
+local function attachPlayerEsp(player, character)
+	if player == LocalPlayer or not character then return end
+	clearPlayerEsp(player)
+
+	local head = character:FindFirstChild("Head") or character:WaitForChild("Head", 5)
+	if not head then return end
+
+	local highlight = Instance.new("Highlight")
+	highlight.Name = "ESP_Highlight"
+	highlight.Adornee = character
+	highlight.FillTransparency = 0.65
+	highlight.OutlineTransparency = 0
+	highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	highlight.Parent = espFolder
+
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "ESP_Tag"
+	billboard.Adornee = head
+	billboard.Size = UDim2.new(0, 180, 0, 36)
+	billboard.StudsOffset = Vector3.new(0, 2.2, 0)
+	billboard.AlwaysOnTop = true
+	billboard.Parent = espFolder
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(1, 0, 1, 0)
+	label.BackgroundTransparency = 1
+	label.TextScaled = false
+	label.TextSize = 13
+	label.Font = Enum.Font.GothamBold
+	label.TextStrokeTransparency = 0.25
+	label.Parent = billboard
+
+	EspEntries[player] = {
+		Highlight = highlight,
+		Billboard = billboard,
+		Label = label
 	}
 end
 
-local function drawLine(line, a, b, color, visible)
-	if not line then return end
-	if not visible then line.Visible = false return end
-	line.From = a
-	line.To = b
-	line.Color = color
-	line.Visible = true
+local function hookPlayerEsp(player)
+	if player == LocalPlayer then return end
+	if player.Character then
+		task.spawn(attachPlayerEsp, player, player.Character)
+	end
+	player.CharacterAdded:Connect(function(char)
+		task.wait(0.15)
+		attachPlayerEsp, player, char)
+	end)
 end
 
 for _, plr in ipairs(Players:GetPlayers()) do
-	if plr ~= LocalPlayer then Cache[plr] = createEntry(plr) end
+	hookPlayerEsp(plr)
 end
-Players.PlayerAdded:Connect(function(plr)
-	if plr ~= LocalPlayer then Cache[plr] = createEntry(plr) end
-end)
-Players.PlayerRemoving:Connect(removeEntry)
+Players.PlayerAdded:Connect(hookPlayerEsp)
+Players.PlayerRemoving:Connect(clearPlayerEsp)
 
-RunService.RenderStepped:Connect(function()
-	Camera = workspace.CurrentCamera
-	if not ESP.Enabled or not hasDrawing or not Camera then
-		for _, e in pairs(Cache) do hideEntry(e) end
+local function syncEspVisuals()
+	local col = getEspColor3()
+	local localRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+
+	for player, entry in pairs(EspEntries) do
+		local char = player.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		local active = State.EspEnabled and char ~= nil and root ~= nil
+
+		if entry.Highlight then
+			entry.Highlight.Enabled = active
+			entry.Highlight.FillColor = col
+			entry.Highlight.OutlineColor = col
+		end
+
+		if entry.Billboard then
+			entry.Billboard.Enabled = active and (State.EspShowNames or State.EspShowDistance)
+		end
+
+		if active and entry.Label then
+			local parts = {}
+			if State.EspShowNames then
+				table.insert(parts, player.DisplayName)
+			end
+			if State.EspShowDistance and localRoot then
+				local dist = math.floor((root.Position - localRoot.Position).Magnitude)
+				table.insert(parts, tostring(dist) .. "m")
+			end
+			entry.Label.Text = table.concat(parts, " | ")
+			entry.Label.TextColor3 = col
+		end
+	end
+end
+
+-- UI toggle keybind handling
+local uiVisible = true
+local function setUiVisible(visible)
+	uiVisible = visible
+	for _, method in ipairs({ "SetVisible", "Toggle", "SetOpen" }) do
+		if type(Win[method]) == "function" then
+			pcall(Win[method], Win, visible)
+			return
+		end
+	end
+	if type(Win.Root) == "table" and Win.Root.Enabled ~= nil then
+		Win.Root.Enabled = visible
+	elseif typeof(Win.Instance) == "Instance" and Win.Instance:IsA("ScreenGui") then
+		Win.Instance.Enabled = visible
+	end
+end
+
+local listeningForKey = false
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+
+	if listeningForKey then
+		listeningForKey = false
+		State.ToggleKey = input.KeyCode.Name
+		notify("Keybind", "Toggle key set to " .. State.ToggleKey)
 		return
 	end
 
-	local vp = Camera.ViewportSize
-	local tracerOrigin = Vector2.new(vp.X * 0.5, vp.Y)
-	local fillAlpha = math.clamp(ESP.FillTransparency, 0, 1)
+	if gameProcessed then return end
+	local boundKey = Enum.KeyCode[State.ToggleKey]
+	if boundKey and input.KeyCode == boundKey then
+		setUiVisible(not uiVisible)
+	end
+end)
 
-	for plr, e in pairs(Cache) do
-		local char = plr.Character
-		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		local root = char and char:FindFirstChild("HumanoidRootPart")
-		local head = char and char:FindFirstChild("Head")
+-- Create tabs
+local function createTab(name, icon)
+	for _, method in ipairs({ "AddTab", "CreateTab", "Tab" }) do
+		local okTab, tab = safeCall(Win, method, { Name = name, Icon = icon })
+		if okTab and tab then return tab end
+		okTab, tab = safeCall(Win, method, name)
+		if okTab and tab then return tab end
+	end
+	return nil
+end
 
-		local sameTeam = ESP.TeamCheck and LocalPlayer.Team ~= nil and plr.Team == LocalPlayer.Team
-		if not hum or not root or not head or hum.Health <= 0 or sameTeam then
-			hideEntry(e)
-			continue
+local MainTab = createTab("Main", "home")
+local VisualsTab = createTab("Visuals", "eye")
+local PlayerTab = createTab("Player", "user")
+local SettingsTab = createTab("Settings", "settings")
+
+-- Main Tab
+if MainTab then
+	local _, FarmSection = safeCall(MainTab, "AddSection", "Automation")
+	local target = FarmSection or MainTab
+
+	safeCall(target, "AddToggle", {
+		Name = "Auto Farm",
+		Default = State.AutoFarm,
+		Callback = function(v)
+			State.AutoFarm = v
+			notify("Auto Farm", v and "Enabled" or "Disabled")
 		end
+	})
 
-		local distStuds = (Camera.CFrame.Position - root.Position).Magnitude
-		if distStuds > ESP.MaxDistance then
-			hideEntry(e)
-			continue
+	safeCall(target, "AddButton", {
+		Name = "Run Once",
+		Callback = function()
+			notify("MY HUB", "Executed placeholder action.")
 		end
+	})
+end
 
-		local rootPos, onScreen = Camera:WorldToViewportPoint(root.Position)
-		if not onScreen then
-			hideEntry(e)
-			continue
+-- Visuals Tab (ESP + Colour Picker)
+if VisualsTab then
+	local _, EspSection = safeCall(VisualsTab, "AddSection", "ESP")
+	local target = EspSection or VisualsTab
+
+	safeCall(target, "AddToggle", {
+		Name = "Player ESP",
+		Default = State.EspEnabled,
+		Callback = function(v)
+			State.EspEnabled = v
+			syncEspVisuals()
 		end
+	})
 
-		local topPos = Camera:WorldToViewportPoint((root.CFrame * CFrame.new(0, 3, 0)).Position)
-		local botPos = Camera:WorldToViewportPoint((root.CFrame * CFrame.new(0, -3.5, 0)).Position)
-		local h = math.max(12, math.abs(botPos.Y - topPos.Y))
-		local w = h * 0.58
-		local x = rootPos.X - w * 0.5
-		local y = topPos.Y
+	safeCall(target, "AddToggle", {
+		Name = "Show Names",
+		Default = State.EspShowNames,
+		Callback = function(v)
+			State.EspShowNames = v
+			syncEspVisuals()
+		end
+	})
 
-		local hpRatio = math.clamp(hum.Health / math.max(1, hum.MaxHealth), 0, 1)
-		local hpColor = Color3.fromRGB(255 * (1 - hpRatio), 255 * hpRatio, 60)
+	safeCall(target, "AddToggle", {
+		Name = "Show Distance",
+		Default = State.EspShowDistance,
+		Callback = function(v)
+			State.EspShowDistance = v
+			syncEspVisuals()
+		end
+	})
 
-		-- Box & Outline
-		if ESP.Box then
-			e.box.Size = Vector2.new(w, h)
-			e.box.Position = Vector2.new(x, y)
-			e.box.Color = ESP.BoxColor
-			e.box.Visible = true
-
-			if ESP.Outline then
-				e.boxOutline.Size = Vector2.new(w, h)
-				e.boxOutline.Position = Vector2.new(x, y)
-				e.boxOutline.Visible = true
-			else
-				e.boxOutline.Visible = false
+	local addedPicker = false
+	for _, method in ipairs({ "AddColorPicker", "AddColourPicker", "ColorPicker" }) do
+		local okPicker = safeCall(target, method, {
+			Name = "ESP Colour",
+			Default = getEspColor3(),
+			Callback = function(col)
+				setEspColorFromColor3(col)
+				syncEspVisuals()
 			end
-		else
-			e.box.Visible = false
-			e.boxOutline.Visible = false
+		})
+		if okPicker then
+			addedPicker = true
+			break
 		end
+	end
 
-		-- Corner Box
-		if ESP.CornerBox then
-			local len = math.min(w, h) * 0.25
-			local c = e.corners
-			drawLine(c[1], Vector2.new(x, y), Vector2.new(x + len, y), ESP.BoxColor, true)
-			drawLine(c[2], Vector2.new(x, y), Vector2.new(x, y + len), ESP.BoxColor, true)
-			drawLine(c[3], Vector2.new(x + w, y), Vector2.new(x + w - len, y), ESP.BoxColor, true)
-			drawLine(c[4], Vector2.new(x + w, y), Vector2.new(x + w, y + len), ESP.BoxColor, true)
-			drawLine(c[5], Vector2.new(x, y + h), Vector2.new(x + len, y + h), ESP.BoxColor, true)
-			drawLine(c[6], Vector2.new(x, y + h), Vector2.new(x, y + h - len), ESP.BoxColor, true)
-			drawLine(c[7], Vector2.new(x + w, y + h), Vector2.new(x + w - len, y + h), ESP.BoxColor, true)
-			drawLine(c[8], Vector2.new(x + w, y + h), Vector2.new(x + w, y + h - len), ESP.BoxColor, true)
-		else
-			for _, l in ipairs(e.corners) do l.Visible = false end
-		end
-
-		-- Filled Box
-		if ESP.FilledBox then
-			e.fill.Size = Vector2.new(w, h)
-			e.fill.Position = Vector2.new(x, y)
-			e.fill.Color = ESP.BoxColor
-			e.fill.Transparency = fillAlpha
-			e.fill.Visible = true
-		else
-			e.fill.Visible = false
-		end
-
-		-- Health Bar
-		if ESP.HealthBar then
-			local bx = x - 6
-			drawLine(e.hpBg, Vector2.new(bx, y), Vector2.new(bx, y + h), Color3.new(0, 0, 0), true)
-			drawLine(e.hpBar, Vector2.new(bx, y + h * (1 - hpRatio)), Vector2.new(bx, y + h), hpColor, true)
-		else
-			e.hpBg.Visible = false
-			e.hpBar.Visible = false
-		end
-
-		-- Name, Distance, Health Text
-		e.name.Text = plr.DisplayName
-		e.name.Position = Vector2.new(x + w * 0.5, y - 16)
-		e.name.Visible = ESP.Names
-
-		e.dist.Text = string.format("[%dm]", math.floor(distStuds))
-		e.dist.Position = Vector2.new(x + w * 0.5, y + h + 2)
-		e.dist.Visible = ESP.Distance
-
-		e.hpText.Text = string.format("%d HP", math.floor(hum.Health))
-		e.hpText.Position = Vector2.new(x + w + 5, y)
-		e.hpText.Color = hpColor
-		e.hpText.Visible = ESP.HealthText
-
-		-- Tracers
-		drawLine(e.tracer, tracerOrigin, Vector2.new(x + w * 0.5, y + h), ESP.TracerColor, ESP.Tracers)
-
-		-- Head Dot
-		local hPos, hVis = Camera:WorldToViewportPoint(head.Position)
-		if ESP.HeadDot and hVis then
-			e.headDot.Position = Vector2.new(hPos.X, hPos.Y)
-			e.headDot.Color = ESP.BoxColor
-			e.headDot.Visible = true
-		else
-			e.headDot.Visible = false
-		end
-
-		-- Skeleton
-		if ESP.Skeleton then
-			local pairsList = getPairs(char)
-			for i, line in ipairs(e.bones) do
-				local pair = pairsList[i]
-				local p0 = pair and char:FindFirstChild(pair[1])
-				local p1 = pair and char:FindFirstChild(pair[2])
-				if p0 and p1 then
-					local s0, v0 = Camera:WorldToViewportPoint(p0.Position)
-					local s1, v1 = Camera:WorldToViewportPoint(p1.Position)
-					drawLine(line, Vector2.new(s0.X, s0.Y), Vector2.new(s1.X, s1.Y), ESP.SkeletonColor, v0 and v1)
-				else
-					line.Visible = false
+	-- Fallback RGB sliders if library build has no color picker control
+	if not addedPicker then
+		for _, channel in ipairs({
+			{ idx = 1, name = "ESP Colour R" },
+			{ idx = 2, name = "ESP Colour G" },
+			{ idx = 3, name = "ESP Colour B" }
+		}) do
+			safeCall(target, "AddSlider", {
+				Name = channel.name,
+				Min = 0,
+				Max = 255,
+				Default = State.EspColor[channel.idx],
+				Callback = function(v)
+					State.EspColor[channel.idx] = math.clamp(math.round(v), 0, 255)
+					syncEspVisuals()
 				end
+			})
+		end
+	end
+end
+
+-- Player Tab
+if PlayerTab then
+	local _, MoveSection = safeCall(PlayerTab, "AddSection", "Movement")
+	local target = MoveSection or PlayerTab
+
+	safeCall(target, "AddSlider", {
+		Name = "WalkSpeed",
+		Min = 16,
+		Max = 120,
+		Default = State.WalkSpeed,
+		Callback = function(v)
+			State.WalkSpeed = v
+			applyCharacterStats(LocalPlayer.Character)
+		end
+	})
+
+	safeCall(target, "AddSlider", {
+		Name = "JumpPower",
+		Min = 50,
+		Max = 200,
+		Default = State.JumpPower,
+		Callback = function(v)
+			State.JumpPower = v
+			applyCharacterStats(LocalPlayer.Character)
+		end
+	})
+
+	safeCall(target, "AddToggle", {
+		Name = "Infinite Jump",
+		Default = State.InfiniteJump,
+		Callback = function(v)
+			State.InfiniteJump = v
+		end
+	})
+end
+
+-- Settings Tab
+if SettingsTab then
+	local _, KeySection = safeCall(SettingsTab, "AddSection", "Keybinds")
+	local keyTarget = KeySection or SettingsTab
+
+	local addedKeybind = safeCall(keyTarget, "AddKeybind", {
+		Name = "Toggle UI Key",
+		Default = Enum.KeyCode[State.ToggleKey] or Enum.KeyCode.RightShift,
+		Callback = function(key)
+			if typeof(key) == "EnumItem" then
+				State.ToggleKey = key.Name
+			elseif type(key) == "string" and Enum.KeyCode[key] then
+				State.ToggleKey = key
 			end
-		else
-			for _, line in ipairs(e.bones) do line.Visible = false end
+		end
+	})
+
+	if not addedKeybind then
+		safeCall(keyTarget, "AddButton", {
+			Name = "Set Toggle Key (Current: " .. State.ToggleKey .. ")",
+			Callback = function()
+				listeningForKey = true
+				notify("Keybind", "Press any key to bind UI toggle...")
+			end
+		})
+	end
+
+	local _, ConfigSection = safeCall(SettingsTab, "AddSection", "Config")
+	local cfgTarget = ConfigSection or SettingsTab
+
+	safeCall(cfgTarget, "AddButton", {
+		Name = "Save Config",
+		Callback = function()
+			saveConfig()
+		end
+	})
+
+	safeCall(cfgTarget, "AddButton", {
+		Name = "Load Config",
+		Callback = function()
+			if loadConfig(false) then
+				applyCharacterStats(LocalPlayer.Character)
+				syncEspVisuals()
+			end
+		end
+	})
+
+	safeCall(cfgTarget, "AddButton", {
+		Name = "Reset Defaults",
+		Callback = function()
+			resetConfig()
+			applyCharacterStats(LocalPlayer.Character)
+			syncEspVisuals()
+		end
+	})
+
+	safeCall(cfgTarget, "AddButton", {
+		Name = "Reset Character",
+		Callback = function()
+			local char = LocalPlayer.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if hum then hum.Health = 0 end
+		end
+	})
+end
+
+if configLoaded then
+	notify("Config", "Auto-loaded " .. CONFIG_FILE)
+end
+
+-- ESP distance/visibility update loop
+RunService.RenderStepped:Connect(function()
+	if State.EspEnabled then
+		syncEspVisuals()
+	end
+end)
+
+-- Single-loop example for toggles
+task.spawn(function()
+	while task.wait(0.5) do
+		if State.AutoFarm then
+			-- Put your game-specific farm logic here
 		end
 	end
 end)
-
--- UI Tab & Controls
-local Visuals = Win:CreateTab("Visuals", "eye")
-local EspLeft = Visuals:CreateSection("ESP Boxes", "Left")
-local EspRight = Visuals:CreateSection("ESP Overlays", "Right")
-local EspStyle = Visuals:CreateSection("Color & Style", "Left")
-
-local function addToggle(sec, label, key, flag)
-	sec:CreateToggle(label, ESP[key], function(v)
-		ESP[key] = v
-	end, flag)
-end
-
-local function addColorPicker(sec, label, key, flag)
-	local methods = { "CreateColorPicker", "CreateColorpicker", "CreatePicker" }
-	for _, fnName in ipairs(methods) do
-		if type(sec[fnName]) == "function" then
-			local okPicker = pcall(function()
-				sec[fnName](sec, label, ESP[key], function(v)
-					ESP[key] = toColor3(v, ESP[key])
-				end, flag)
-			end)
-			if okPicker then return end
-		end
-	end
-end
-
-local function addSlider(sec, label, minVal, maxVal, defaultVal, flag, onChange)
-	if type(sec.CreateSlider) == "function" then
-		pcall(function()
-			sec:CreateSlider(label, minVal, maxVal, defaultVal, onChange, flag)
-		end)
-	end
-end
-
-addToggle(EspLeft, "Master ESP", "Enabled", "espEnabled")
-addToggle(EspLeft, "Box ESP", "Box", "espBox")
-addToggle(EspLeft, "Corner Box ESP", "CornerBox", "espCornerBox")
-addToggle(EspLeft, "Filled Box ESP", "FilledBox", "espFilledBox")
-addToggle(EspLeft, "Box Outline", "Outline", "espOutline")
-addToggle(EspLeft, "Team Check", "TeamCheck", "espTeamCheck")
-
-addToggle(EspRight, "Name ESP", "Names", "espNames")
-addToggle(EspRight, "Distance ESP", "Distance", "espDistance")
-addToggle(EspRight, "Health Bar", "HealthBar", "espHealthBar")
-addToggle(EspRight, "Health Text", "HealthText", "espHealthText")
-addToggle(EspRight, "Tracers", "Tracers", "espTracers")
-addToggle(EspRight, "Head Dot", "HeadDot", "espHeadDot")
-addToggle(EspRight, "Skeleton ESP", "Skeleton", "espSkeleton")
-
-addSlider(EspRight, "Max Distance", 100, 4000, ESP.MaxDistance, "espMaxDist", function(v)
-	ESP.MaxDistance = v
-end)
-
-addColorPicker(EspStyle, "Box Color", "BoxColor", "espBoxColor")
-addColorPicker(EspStyle, "Skeleton Color", "SkeletonColor", "espSkeletonColor")
-addColorPicker(EspStyle, "Tracer Color", "TracerColor", "espTracerColor")
-
-addSlider(EspStyle, "Fill Transparency (%)", 0, 100, math.floor(ESP.FillTransparency * 100), "espFillTransparency", function(v)
-	ESP.FillTransparency = math.clamp(v / 100, 0, 1)
-end)
-
-if not hasDrawing then
-	notify("ESP Warning", "Drawing API not available in this executor.")
-end
