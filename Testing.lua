@@ -1,6 +1,7 @@
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local CoreGui = game:GetService("CoreGui")
+local Lighting = game:GetService("Lighting")
 
 local LocalPlayer = Players.LocalPlayer
 local SUPPORTED_GAMES = {
@@ -13,6 +14,80 @@ local SUPPORTED_GAMES = {
 local DISCORD_INVITE = "https://discord.gg/QxRKp9wNeE"
 local SCRIPT_LOADER = 'loadstring(game:HttpGet("https://raw.githubusercontent.com/KerrHub/Api.loader/refs/heads/main/Api.lua"))()'
 local DURATION = 8
+
+local function trimEffect(obj)
+	if obj:IsA("ParticleEmitter") or obj:IsA("Trail") then
+		pcall(function()
+			local life = obj.Lifetime
+			obj.Lifetime = NumberRange.new(math.min(life.Min, 0.2), math.min(life.Max, 0.45))
+			if obj:IsA("ParticleEmitter") and obj.Rate > 25 then
+				obj.Rate = 25
+			end
+		end)
+	elseif obj:IsA("Decal") or obj:IsA("Texture") then
+		pcall(function()
+			if obj.Transparency < 0.15 then
+				obj.Transparency = 0.15
+			end
+		end)
+	end
+end
+
+local function startBackgroundSmoothPass()
+	if _G.KerrHubSmoothStarted then
+		return
+	end
+	_G.KerrHubSmoothStarted = true
+
+	-- 1. Safe lighting trim (one-time)
+	pcall(function()
+		Lighting.GlobalShadows = false
+		Lighting.EnvironmentSpecularScale = 0.2
+		Lighting.EnvironmentDiffuseScale = 0.3
+		for _, child in ipairs(Lighting:GetChildren()) do
+			if child:IsA("BlurEffect") or child:IsA("DepthOfFieldEffect") or child:IsA("SunRaysEffect") then
+				child.Enabled = false
+			end
+		end
+	end)
+
+	-- 2. Existing workspace effects in chunks (low CPU pressure)
+	task.spawn(function()
+		local descendants = workspace:GetDescendants()
+		for i = 1, #descendants do
+			trimEffect(descendants[i])
+			if i % 300 == 0 then
+				task.wait()
+			end
+		end
+	end)
+
+	-- 3. New effects watcher (debounced via queue, no frame-spam loop)
+	local queue = {}
+	local flushing = false
+
+	workspace.DescendantAdded:Connect(function(obj)
+		if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Decal") or obj:IsA("Texture") then
+			queue[#queue + 1] = obj
+			if not flushing then
+				flushing = true
+				task.delay(0.5, function()
+					local batch = queue
+					queue = {}
+					flushing = false
+					for i = 1, #batch do
+						local item = batch[i]
+						if item and item.Parent then
+							trimEffect(item)
+						end
+					end
+				end)
+			end
+		end
+	end)
+end
+
+startBackgroundSmoothPass()
 
 local function getGuiParent()
 	if typeof(gethui) == "function" then
@@ -35,14 +110,12 @@ end
 
 local function copyToClipboard(text)
 	if typeof(setclipboard) == "function" then
-		local ok = pcall(setclipboard, text)
-		if ok then
+		if pcall(setclipboard, text) then
 			return true
 		end
 	end
 	if typeof(toclipboard) == "function" then
-		local ok = pcall(toclipboard, text)
-		if ok then
+		if pcall(toclipboard, text) then
 			return true
 		end
 	end
@@ -85,15 +158,10 @@ Panel.Parent = Gui
 local Scale = Instance.new("UIScale")
 Scale.Parent = Panel
 
-local function updateScale()
-	local cam = workspace.CurrentCamera
-	if not cam then
-		return
-	end
-	local vw = cam.ViewportSize.X
-	Scale.Scale = math.clamp((vw - 20) / panelWidth, 0.75, 1.05)
+local cam = workspace.CurrentCamera
+if cam then
+	Scale.Scale = math.clamp((cam.ViewportSize.X - 20) / panelWidth, 0.75, 1.05)
 end
-updateScale()
 
 local Corner = Instance.new("UICorner")
 Corner.CornerRadius = UDim.new(0, 12)
