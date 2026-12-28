@@ -1,5 +1,4 @@
 local Players = game:GetService("Players")
-local Lighting = game:GetService("Lighting")
 local TweenService = game:GetService("TweenService")
 local CoreGui = game:GetService("CoreGui")
 
@@ -12,25 +11,8 @@ local SUPPORTED_GAMES = {
 	"Dueling-Grounds",
 }
 local DISCORD_INVITE = "https://discord.gg/QxRKp9wNeE"
-local SCRIPT_URL = "https://raw.githubusercontent.com/KerrHub/Api.loader/refs/heads/main/Api.lua"
-local SCRIPT_LOADER = 'loadstring(game:HttpGet("' .. SCRIPT_URL .. '"))()'
-
+local SCRIPT_LOADER = 'loadstring(game:HttpGet("https://raw.githubusercontent.com/KerrHub/Api.loader/refs/heads/main/Api.lua"))()'
 local DURATION = 8
-local AUTO_RUN_LOADER = true
-local APPLY_LIGHT_BOOST = true -- Safe one-time cleanup (no per-frame loop)
-
-local function applyLightBoost()
-	pcall(function()
-		Lighting.GlobalShadows = false
-		Lighting.EnvironmentSpecularScale = 0
-		Lighting.EnvironmentDiffuseScale = 0
-		for _, inst in ipairs(Lighting:GetChildren()) do
-			if inst:IsA("PostEffect") then
-				inst.Enabled = false
-			end
-		end
-	end)
-end
 
 local function getGuiParent()
 	if typeof(gethui) == "function" then
@@ -53,44 +35,18 @@ end
 
 local function copyToClipboard(text)
 	if typeof(setclipboard) == "function" then
-		if pcall(setclipboard, text) then
+		local ok = pcall(setclipboard, text)
+		if ok then
 			return true
 		end
 	end
 	if typeof(toclipboard) == "function" then
-		if pcall(toclipboard, text) then
+		local ok = pcall(toclipboard, text)
+		if ok then
 			return true
 		end
 	end
 	return false
-end
-
-local function runLoaderInBackground()
-	task.spawn(function()
-		local okHttp, src = pcall(function()
-			return game:HttpGet(SCRIPT_URL)
-		end)
-		if not okHttp or type(src) ~= "string" or src == "" then
-			return
-		end
-		local fn, loadErr = loadstring(src)
-		if type(fn) ~= "function" then
-			warn("KerrHub loader compile error:", loadErr)
-			return
-		end
-		local okRun, runErr = pcall(fn)
-		if not okRun then
-			warn("KerrHub loader runtime error:", runErr)
-		end
-	end)
-end
-
-if APPLY_LIGHT_BOOST then
-	applyLightBoost()
-end
-
-if AUTO_RUN_LOADER then
-	runLoaderInBackground()
 end
 
 local parentGui = getGuiParent()
@@ -129,10 +85,15 @@ Panel.Parent = Gui
 local Scale = Instance.new("UIScale")
 Scale.Parent = Panel
 
-local cam = workspace.CurrentCamera
-if cam then
-	Scale.Scale = math.clamp((cam.ViewportSize.X - 20) / panelWidth, 0.75, 1.05)
+local function updateScale()
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	local vw = cam.ViewportSize.X
+	Scale.Scale = math.clamp((vw - 20) / panelWidth, 0.75, 1.05)
 end
+updateScale()
 
 local Corner = Instance.new("UICorner")
 Corner.CornerRadius = UDim.new(0, 12)
@@ -250,38 +211,35 @@ CopyDcBtn.Activated:Connect(function()
 	end)
 end)
 
-local closing = false
-local function dismissToast()
-	if closing then
-		return
-	end
-	closing = true
+local inTween = TweenService:Create(
+	Panel,
+	TweenInfo.new(0.28, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
+	{ Position = UDim2.new(0.5, 0, 0, targetY) }
+)
+local barTween = TweenService:Create(
+	BarFill,
+	TweenInfo.new(DURATION, Enum.EasingStyle.Linear),
+	{ Size = UDim2.fromScale(0, 1) }
+)
+
+inTween:Play()
+barTween:Play()
+
+task.delay(DURATION, function()
 	if not Gui or not Gui.Parent or not Panel or not Panel.Parent then
 		return
 	end
+
 	local outTween = TweenService:Create(
 		Panel,
 		TweenInfo.new(0.25, Enum.EasingStyle.Sine, Enum.EasingDirection.In),
 		{ Position = UDim2.new(0.5, 0, 0, hiddenY) }
 	)
 	outTween:Play()
+
 	task.delay(0.28, function()
 		if Gui and Gui.Parent then
 			Gui:Destroy()
 		end
 	end)
-end
-
-TweenService:Create(
-	Panel,
-	TweenInfo.new(0.28, Enum.EasingStyle.Sine, Enum.EasingDirection.Out),
-	{ Position = UDim2.new(0.5, 0, 0, targetY) }
-):Play()
-
-TweenService:Create(
-	BarFill,
-	TweenInfo.new(DURATION, Enum.EasingStyle.Linear),
-	{ Size = UDim2.fromScale(0, 1) }
-):Play()
-
-task.delay(DURATION, dismissToast)
+end)
