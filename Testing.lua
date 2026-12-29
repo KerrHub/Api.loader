@@ -1,4 +1,3 @@
--- KerrHub Complete Client Optimization + Auto Discord Clipboard Script
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Lighting = game:GetService("Lighting")
