@@ -2,18 +2,17 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Lighting = game:GetService("Lighting")
 local Workspace = game:GetService("Workspace")
+local Stats = game:GetService("Stats")
 
 local LocalPlayer = Players.LocalPlayer
 local DISCORD_INVITE = "https://discord.gg/QxRKp9wNeE"
 
 local KerrHubPerf = {}
 
--- 1. Clipboard helper (auto-runs on execute)
 local function copyToClipboard(text)
 	local fn = setclipboard or toclipboard or (syn and syn.write_clipboard) or (Clipboard and Clipboard.set)
 	if type(fn) == "function" then
-		local ok = pcall(fn, text)
-		return ok
+		return pcall(fn, text)
 	end
 	return false
 end
@@ -24,10 +23,205 @@ function KerrHubPerf.CopyDiscord(customUrl)
 	return copyToClipboard(customUrl or DISCORD_INVITE)
 end
 
--- 2. Adaptive Quality Controller (reversible)
+local ConnTracker = {}
+ConnTracker.__index = ConnTracker
+
+function ConnTracker.new(name)
+	return setmetatable({
+		name = name or "KerrHubModule",
+		conns = {},
+		threads = {},
+	}, ConnTracker)
+end
+
+function ConnTracker:connect(signal, tag, fn)
+	local conn = signal:Connect(fn)
+	self.conns[#self.conns + 1] = {
+		conn = conn,
+		tag = tag or "unnamed",
+		connectedAt = os.clock(),
+	}
+	return conn
+end
+
+function ConnTracker:trackThread(thread, tag)
+	self.threads[#self.threads + 1] = {
+		thread = thread,
+		tag = tag or "loop",
+	}
+	return thread
+end
+
+function ConnTracker:countActive()
+	local active = 0
+	for _, entry in ipairs(self.conns) do
+		if entry.conn and entry.conn.Connected then
+			active += 1
+		end
+	end
+	return active
+end
+
+function ConnTracker:dump()
+	for i, entry in ipairs(self.conns) do
+		warn(string.format(
+			"[CONN:%s #%d] tag=%s connected=%s age=%.1fs",
+			self.name, i, entry.tag, tostring(entry.conn.Connected), os.clock() - entry.connectedAt
+		))
+	end
+end
+
+function ConnTracker:cleanup()
+	for _, entry in ipairs(self.conns) do
+		if entry.conn and entry.conn.Connected then
+			entry.conn:Disconnect()
+		end
+	end
+	table.clear(self.conns)
+
+	for _, item in ipairs(self.threads) do
+		pcall(task.cancel, item.thread)
+	end
+	table.clear(self.threads)
+end
+
+KerrHubPerf.ConnTracker = ConnTracker
+
+local ExtraTrim = {}
+
+function ExtraTrim.isInFov(origin, targetPos, fovDeg)
+	local cam = Workspace.CurrentCamera
+	if not cam then return true end
+	local toTarget = targetPos - origin
+	local len = toTarget.Magnitude
+	if len <= 0.001 then return true end
+	local forward = cam.CFrame.LookVector
+	local cosThreshold = math.cos(math.rad((fovDeg or 95) * 0.5))
+	return forward:Dot(toTarget / len) >= cosThreshold
+end
+
+function ExtraTrim.setPostTrim(enabled, savedMap)
+	savedMap = savedMap or {}
+	if enabled then
+		for _, obj in ipairs(Lighting:GetChildren()) do
+			if obj:IsA("BloomEffect") or obj:IsA("BlurEffect") or obj:IsA("SunRaysEffect") or obj:IsA("DepthOfFieldEffect") then
+				if savedMap[obj] == nil then
+					savedMap[obj] = obj.Enabled
+				end
+				obj.Enabled = false
+			end
+		end
+	else
+		for obj, wasEnabled in pairs(savedMap) do
+			if obj and obj.Parent then
+				obj.Enabled = wasEnabled
+			end
+		end
+	end
+	return savedMap
+end
+
+function ExtraTrim.shouldRunPreview(previewState, isHubOpen, isImageTabActive)
+	if not previewState or previewState.paused then return false end
+	if isHubOpen == false then return false end
+	if isImageTabActive == false then return false end
+	return true
+end
+
+KerrHubPerf.ExtraTrim = ExtraTrim
+
+local PresetCache = {}
+PresetCache.__index = PresetCache
+
+function PresetCache.new(maxSlots)
+	return setmetatable({
+		maxSlots = maxSlots or 2,
+		order = {},
+		entries = {},
+		inFlight = {},
+	}, PresetCache)
+end
+
+local function removeFromOrder(order, key)
+	for i = #order, 1, -1 do
+		if order[i] == key then
+			table.remove(order, i)
+			return
+		end
+	end
+end
+
+function PresetCache:touch(key)
+	removeFromOrder(self.order, key)
+	self.order[#self.order + 1] = key
+end
+
+function PresetCache:evictIfNeeded(onEvict)
+	while #self.order > self.maxSlots do
+		local oldestKey = table.remove(self.order, 1)
+		local evicted = self.entries[oldestKey]
+		self.entries[oldestKey] = nil
+		if onEvict and evicted then
+			pcall(onEvict, oldestKey, evicted)
+		end
+	end
+end
+
+function PresetCache:getOrFetch(key, url, fetcher, imageLabel, onEvict)
+	if not key or not url then return nil end
+
+	local cached = self.entries[key]
+	if cached then
+		cached.lastUsed = os.clock()
+		self:touch(key)
+		if imageLabel and imageLabel.Image ~= cached.asset then
+			imageLabel.Image = cached.asset
+		end
+		return cached.asset
+	end
+
+	if self.inFlight[key] then
+		return nil
+	end
+	self.inFlight[key] = true
+
+	local ok, asset = pcall(fetcher, url)
+	self.inFlight[key] = nil
+
+	if not ok or not asset then
+		return nil
+	end
+
+	self.entries[key] = {
+		url = url,
+		asset = asset,
+		lastUsed = os.clock(),
+	}
+	self:touch(key)
+	self:evictIfNeeded(onEvict)
+
+	if imageLabel then
+		imageLabel.Image = asset
+	end
+	return asset
+end
+
+function PresetCache:clear(imageLabel)
+	table.clear(self.order)
+	table.clear(self.entries)
+	table.clear(self.inFlight)
+	if imageLabel then
+		imageLabel.Image = ""
+	end
+end
+
+KerrHubPerf.PresetCache = PresetCache
+
 local QualityController = {
 	_snapshot = {},
-	_conn = nil,
+	_postTrimMap = {},
+	_tracker = ConnTracker.new("QualityController"),
+	_scannedOnce = false,
 }
 
 local function saveLightingSnapshot()
@@ -46,7 +240,7 @@ end
 
 function QualityController.apply(mode)
 	saveLightingSnapshot()
-	mode = mode or "balanced" -- "balanced" | "restore"
+	mode = mode or "balanced"
 
 	if mode == "restore" then
 		pcall(function()
@@ -58,41 +252,40 @@ function QualityController.apply(mode)
 					obj.Enabled = wasEnabled
 				end
 			end
+			ExtraTrim.setPostTrim(false, QualityController._postTrimMap)
+			table.clear(QualityController._postTrimMap)
 		end)
-		if QualityController._conn then
-			QualityController._conn:Disconnect()
-			QualityController._conn = nil
-		end
+		QualityController._tracker:cleanup()
 		return
 	end
 
 	pcall(function()
 		Lighting.GlobalShadows = true
-		Lighting.ShadowSoftness = 0.25
+		Lighting.ShadowSoftness = 0.2
 		Lighting.FogEnd = 1000
-		for _, obj in ipairs(Lighting:GetChildren()) do
-			if obj:IsA("SunRaysEffect") or obj:IsA("DepthOfFieldEffect") then
-				obj.Enabled = false
-			end
-		end
+		ExtraTrim.setPostTrim(true, QualityController._postTrimMap)
 	end)
 
-	task.spawn(function()
-		local items = Workspace:GetDescendants()
-		for i = 1, #items do
-			local v = items[i]
-			if v:IsA("Trail") or v:IsA("Beam") then
-				v.Enabled = false
+	if not QualityController._scannedOnce then
+		QualityController._scannedOnce = true
+		local thread = task.spawn(function()
+			local items = Workspace:GetDescendants()
+			for i = 1, #items do
+				local v = items[i]
+				if v:IsA("Trail") or v:IsA("Beam") then
+					v.Enabled = false
+				end
+				if i % 500 == 0 then
+					task.wait()
+				end
 			end
-			if i % 500 == 0 then
-				task.wait()
-			end
-		end
-	end)
+		end)
+		QualityController._tracker:trackThread(thread, "workspaceBoostScan")
+	end
 
-	if not QualityController._conn then
+	if QualityController._tracker:countActive() == 0 then
 		local accum = 0
-		QualityController._conn = RunService.Heartbeat:Connect(function(dt)
+		QualityController._tracker:connect(RunService.Heartbeat, "adaptiveGuard", function(dt)
 			accum += dt
 			if accum < 1.0 then return end
 			accum = 0
@@ -107,7 +300,6 @@ end
 
 KerrHubPerf.Quality = QualityController
 
--- 3. Low-CPU Combat Target Scanner (squared distance + reused RaycastParams)
 local TargetScanner = {}
 
 local rayParams = RaycastParams.new()
@@ -156,7 +348,7 @@ local function hasLineOfSight(origin, targetPos, targetChar)
 	return targetChar and result.Instance:IsDescendantOf(targetChar) or false
 end
 
-function TargetScanner.findClosest(maxRange, requireLos)
+function TargetScanner.findClosest(maxRange, requireLos, fovDeg)
 	local myChar = LocalPlayer.Character
 	local myRoot = getRoot(myChar)
 	if not myRoot then return nil, nil end
@@ -172,14 +364,17 @@ function TargetScanner.findClosest(maxRange, requireLos)
 		if isValidEnemy(player) then
 			local char = player.Character
 			local root = getRoot(char)
-			local delta = root.Position - origin
+			local pos = root.Position
+			local delta = pos - origin
 			local distSq = delta:Dot(delta)
 
 			if distSq < bestDistSq then
-				if not requireLos or hasLineOfSight(origin, root.Position, char) then
-					bestDistSq = distSq
-					bestPlayer = player
-					bestRoot = root
+				if not fovDeg or ExtraTrim.isInFov(origin, pos, fovDeg) then
+					if not requireLos or hasLineOfSight(origin, pos, char) then
+						bestDistSq = distSq
+						bestPlayer = player
+						bestRoot = root
+					end
 				end
 			end
 		end
@@ -190,7 +385,6 @@ end
 
 KerrHubPerf.Scanner = TargetScanner
 
--- 4. MediaGuard (snowfall + 2.0s live preview pause/resume)
 local MediaGuard = { paused = false }
 
 function MediaGuard.setPaused(paused, snowFrame, snowState, previewState)
@@ -212,7 +406,30 @@ end
 
 KerrHubPerf.MediaGuard = MediaGuard
 
--- 5. Wired Throttled Heartbeat Scheduler
+local Probe = {
+	lastHeap = 0,
+	lastGc = gcinfo(),
+}
+
+function Probe.tick(tag)
+	local ok, heapKB = pcall(function()
+		return Stats:GetTotalMemoryUsageMb() * 1024
+	end)
+	local gcNow = gcinfo()
+	local gcDelta = gcNow - Probe.lastGc
+
+	if gcDelta < -1500 or (ok and Probe.lastHeap > 0 and (heapKB - Probe.lastHeap) > 2048) then
+		warn(string.format("[GC-PROBE:%s] gcDelta=%d KB | heap=%.1f MB", tostring(tag), gcDelta, (heapKB or 0) / 1024))
+	end
+
+	Probe.lastGc = gcNow
+	if ok then
+		Probe.lastHeap = heapKB
+	end
+end
+
+KerrHubPerf.Probe = Probe
+
 local WiredScheduler = {}
 
 function WiredScheduler.start(statusLabel, opts)
@@ -220,8 +437,10 @@ function WiredScheduler.start(statusLabel, opts)
 	local isBoosted = opts.isBoosted == true
 	local maxRange = opts.maxRange or 120
 	local requireLos = (opts.requireLos ~= false)
+	local fovDeg = opts.fovDeg
+	local enableProbe = opts.enableProbe == true
 
-	local combatInterval = isBoosted and 0.18 or 0.08
+	local combatInterval = isBoosted and 0.20 or 0.08
 	local uiInterval = isBoosted and 0.50 or 0.20
 
 	local combatAccum = 0
@@ -231,18 +450,23 @@ function WiredScheduler.start(statusLabel, opts)
 	local currentTargetPlayer = nil
 	local currentTargetRoot = nil
 
-	local conn = RunService.Heartbeat:Connect(function(dt)
+	local tracker = ConnTracker.new("WiredScheduler")
+
+	tracker:connect(RunService.Heartbeat, "combatUiTick", function(dt)
 		combatAccum += dt
 		uiAccum += dt
 
 		if combatAccum >= combatInterval then
 			combatAccum = 0
-			local player, root = TargetScanner.findClosest(maxRange, requireLos)
+			local player, root = TargetScanner.findClosest(maxRange, requireLos, fovDeg)
 			currentTargetPlayer = player
 			currentTargetRoot = root
 
 			if opts.onTargetChanged then
 				opts.onTargetChanged(player, root)
+			end
+			if enableProbe then
+				Probe.tick("combat")
 			end
 		end
 
@@ -258,7 +482,7 @@ function WiredScheduler.start(statusLabel, opts)
 
 	local function setBoosted(enabled)
 		isBoosted = enabled == true
-		combatInterval = isBoosted and 0.18 or 0.08
+		combatInterval = isBoosted and 0.20 or 0.08
 		uiInterval = isBoosted and 0.50 or 0.20
 
 		QualityController.apply(isBoosted and "balanced" or "restore")
@@ -269,13 +493,13 @@ function WiredScheduler.start(statusLabel, opts)
 		end
 	end
 
-	-- Apply initial boost state if requested
 	if isBoosted then
 		setBoosted(true)
 	end
 
 	return {
 		AutoCopiedDiscord = autoCopied,
+		Tracker = tracker,
 		SetBoosted = setBoosted,
 		IsBoosted = function()
 			return isBoosted
@@ -284,10 +508,7 @@ function WiredScheduler.start(statusLabel, opts)
 			return currentTargetPlayer, currentTargetRoot
 		end,
 		Disconnect = function()
-			if conn then
-				conn:Disconnect()
-				conn = nil
-			end
+			tracker:cleanup()
 			if opts.previewState then
 				opts.previewState.running = false
 			end
@@ -298,14 +519,18 @@ end
 
 KerrHubPerf.Scheduler = WiredScheduler
 
--- Optional 2.0s Preview Loop Helper
-function KerrHubPerf.StartPreviewLoop(previewState)
+function KerrHubPerf.StartPreviewLoop(previewState, tracker)
 	previewState.running = true
 	previewState.paused = previewState.paused or false
 
-	task.spawn(function()
+	local thread = task.spawn(function()
 		while previewState.running do
-			if previewState.paused then
+			local canRun = ExtraTrim.shouldRunPreview(
+				previewState,
+				previewState.isHubOpen,
+				previewState.isImageTabActive
+			)
+			if not canRun then
 				task.wait(0.5)
 			else
 				if previewState.drawFromUrl then
@@ -315,33 +540,12 @@ function KerrHubPerf.StartPreviewLoop(previewState)
 			end
 		end
 	end)
+
+	if tracker then
+		tracker:trackThread(thread, "previewLoop")
+	end
+
+	return thread
 end
-
--- Example usage (uncomment & hook your UI elements):
---[[
-local previewState = {
-	running = true,
-	paused = false,
-	drawFromUrl = function()
-		-- draw_from_url()
-	end,
-	forceRefresh = function()
-		-- optional manual refresh
-	end,
-}
-KerrHubPerf.StartPreviewLoop(previewState)
-
-local controller = KerrHubPerf.Scheduler.start(statusLabel, {
-	isBoosted = false,
-	maxRange = 140,
-	requireLos = true,
-	snowFrame = snowFrame,
-	snowState = snowState,
-	previewState = previewState,
-})
-
--- Top-right Discord button:
--- dcButton.MouseButton1Click:Connect(function() KerrHubPerf.CopyDiscord() end)
-]]
 
 return KerrHubPerf
