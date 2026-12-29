@@ -4,14 +4,11 @@ local TweenService = game:GetService("TweenService")
 local TeleportService = game:GetService("TeleportService")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
 
 local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui")
 
 local DISCORD_INVITE = "https://discord.gg/QxRKp9wNeE"
-local TOGGLE_KEY = Enum.KeyCode.RightShift -- PC keybind to open/close panel
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "KerrHubGui"
@@ -65,7 +62,7 @@ make("UIStroke", {
 }, frame)
 
 local title = make("TextLabel", {
-	Size = UDim2.new(1, -158, 0, 45),
+	Size = UDim2.new(1, -116, 0, 45),
 	Position = UDim2.fromOffset(14, 0),
 	BackgroundTransparency = 1,
 	Font = Enum.Font.GothamBold,
@@ -116,53 +113,6 @@ discordButton.MouseButton1Click:Connect(function()
 	copyingDiscord = false
 end)
 
--- Compact panel toggle button (works on mobile/touch as well as PC)
-local panelToggleChip = make("TextButton", {
-	Size = UDim2.fromOffset(66, 28),
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.04),
-	BackgroundColor3 = theme.surface,
-	AutoButtonColor = false,
-	BorderSizePixel = 0,
-	Font = Enum.Font.GothamMedium,
-	TextSize = 12,
-	TextColor3 = theme.text,
-	Text = "Panel",
-	Visible = false,
-}, gui)
-corner(panelToggleChip, 8)
-make("UIStroke", {
-	Thickness = 1,
-	Color = theme.border,
-	Transparency = 0.45,
-}, panelToggleChip)
-
-local panelOpen = true
-local spectateDrawerOpen = false
-local spectateDrawer -- assigned below
-
-local function setPanelOpen(state)
-	panelOpen = state
-	frame.Visible = panelOpen
-	panelToggleChip.Visible = not panelOpen
-	if spectateDrawer then
-		spectateDrawer.Visible = panelOpen and spectateDrawerOpen
-	end
-end
-
-panelToggleChip.MouseButton1Click:Connect(function()
-	setPanelOpen(true)
-end)
-
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-	if gameProcessed then
-		return
-	end
-	if input.KeyCode == TOGGLE_KEY then
-		setPanelOpen(not panelOpen)
-	end
-end)
-
 local function makeButton(text, y, color, textColor)
 	local button = make("TextButton", {
 		Size = UDim2.new(1, -30, 0, 52),
@@ -198,11 +148,6 @@ end
 local function getRoot()
 	local character = localPlayer.Character
 	return character and character:FindFirstChild("HumanoidRootPart")
-end
-
-local function getHumanoid()
-	local character = localPlayer.Character
-	return character and character:FindFirstChildOfClass("Humanoid")
 end
 
 local function safeChild(parent, index)
@@ -255,40 +200,25 @@ end
 local runButton = makeButton("Touch all disappearing blocks", 48, theme.blue)
 local loopButton = makeButton("Start touch all disappearing blocks loop", 112, theme.green)
 
-local DELAY = 0.02 -- max-throughput loop interval
-local BLOCK_LOOP_BURST_COUNT = 12 -- waves per loop tick (max power)
-local BLOCK_LOOP_INTER_DELAY = 0.005 -- minimal pause between waves inside a tick
-local BLOCK_LOOP_MAX_TARGETS = 500 -- high target cap to prevent frame lockups
+local DELAY = 0.05 -- seconds to wait between loop runs (lowered for higher throughput)
+local BLOCK_LOOP_BURST_COUNT = 6 -- waves per loop tick (limit-aware)
+local BLOCK_LOOP_INTER_DELAY = 0.01 -- pause between waves inside a tick
+local BLOCK_LOOP_MAX_TARGETS = 250 -- hard cap to prevent frame lockups
 local PRESS_LOOP_DELAY = 0.25 -- seconds to wait between Loop press button runs
 local PRESS_BURST_COUNT = 24 -- ultra power burst waves per Press button activation
 local PRESS_INTER_BURST_DELAY = 0.015 -- brief pause between burst waves to avoid executor drop
 local PRESS_TELEPORT_ON_BURST = false -- set true only if Gudock requires physical proximity
-local FLY_SPEED = 55 -- studs/sec for PC and Mobile fly
 local loop = nil
 local loopTickBusy = false
-
-local function triggerFolderInteractions(folder)
-	if not folder then
-		return
-	end
-	for _, desc in ipairs(folder:GetDescendants()) do
-		if desc:IsA("ProximityPrompt") and type(fireproximityprompt) == "function" then
-			pcall(fireproximityprompt, desc)
-		elseif desc:IsA("ClickDetector") and type(fireclickdetector) == "function" then
-			pcall(fireclickdetector, desc)
-		end
-	end
-end
 
 local function collectAllBlocksTargets()
 	local trollPart1 = workspace:FindFirstChild("TrollPart1")
 	local trollStair = workspace:FindFirstChild("TrollStair")
-	local gudock = workspace:FindFirstChild("Gudock")
 	local namedPart = trollPart1 and trollPart1:FindFirstChild("\236\130\172\235\157\188\236\167\128\235\138\148 \237\140\140\237\138\184")
 	local stairPart = trollStair and trollStair:FindFirstChild("Part")
 
 	local targets = {
-		gudock,
+		workspace:FindFirstChild("Gudock"),
 		safeChild(trollPart1, 47),
 		namedPart,
 		safeChild(trollPart1, 24),
@@ -397,9 +327,6 @@ local function collectAllBlocksTargets()
 		if not folder then
 			return
 		end
-		if folder:IsA("BasePart") then
-			table.insert(targets, folder)
-		end
 		for _, desc in ipairs(folder:GetDescendants()) do
 			if desc:IsA("BasePart") then
 				table.insert(targets, desc)
@@ -410,28 +337,10 @@ local function collectAllBlocksTargets()
 		end
 	end
 
-	appendFolderParts(gudock)
-	if #targets < BLOCK_LOOP_MAX_TARGETS then
-		appendFolderParts(trollPart1)
-	end
+	appendFolderParts(trollPart1)
 	if #targets < BLOCK_LOOP_MAX_TARGETS then
 		appendFolderParts(trollStair)
 	end
-
-	-- Extra pass: TouchTransmitter parts in workspace within the hard cap
-	if #targets < BLOCK_LOOP_MAX_TARGETS then
-		for _, desc in ipairs(workspace:GetDescendants()) do
-			if desc:IsA("TouchTransmitter") and desc.Parent and desc.Parent:IsA("BasePart") then
-				table.insert(targets, desc.Parent)
-				if #targets >= BLOCK_LOOP_MAX_TARGETS then
-					break
-				end
-			end
-		end
-	end
-
-	triggerFolderInteractions(trollPart1)
-	triggerFolderInteractions(trollStair)
 
 	return targets
 end
@@ -449,7 +358,7 @@ local function runScript(isLoopTick)
 		touchTargets(targets, BLOCK_LOOP_BURST_COUNT, BLOCK_LOOP_INTER_DELAY, BLOCK_LOOP_MAX_TARGETS)
 		loopTickBusy = false
 	else
-		touchTargets(targets, 5, 0.008, BLOCK_LOOP_MAX_TARGETS)
+		touchTargets(targets, 3, 0.01, BLOCK_LOOP_MAX_TARGETS)
 	end
 end
 
@@ -515,341 +424,6 @@ hopButton.MouseButton1Click:Connect(function()
 	hopping = false
 end)
 
--- Built-in Fly (PC + Mobile)
-local flying = false
-local flyConn = nil
-local flyBV = nil
-local flyBG = nil
-
-local function stopFly()
-	flying = false
-	if flyConn then
-		flyConn:Disconnect()
-		flyConn = nil
-	end
-	if flyBV then
-		flyBV:Destroy()
-		flyBV = nil
-	end
-	if flyBG then
-		flyBG:Destroy()
-		flyBG = nil
-	end
-	local hum = getHumanoid()
-	if hum then
-		hum.PlatformStand = false
-	end
-end
-
-local function startFly()
-	local root = getRoot()
-	local hum = getHumanoid()
-	if not root or not hum then
-		return
-	end
-	stopFly()
-	flying = true
-	hum.PlatformStand = true
-
-	flyBV = Instance.new("BodyVelocity")
-	flyBV.Name = "KerrFlyVelocity"
-	flyBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-	flyBV.Velocity = Vector3.zero
-	flyBV.Parent = root
-
-	flyBG = Instance.new("BodyGyro")
-	flyBG.Name = "KerrFlyGyro"
-	flyBG.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
-	flyBG.P = 3000
-	flyBG.CFrame = workspace.CurrentCamera.CFrame
-	flyBG.Parent = root
-
-	flyConn = RunService.RenderStepped:Connect(function()
-		if not flying then
-			return
-		end
-		local currentRoot = getRoot()
-		local currentHum = getHumanoid()
-		local cam = workspace.CurrentCamera
-		if not currentRoot or not currentHum or not cam then
-			return
-		end
-
-		if flyBV.Parent ~= currentRoot then
-			flyBV.Parent = currentRoot
-		end
-		if flyBG.Parent ~= currentRoot then
-			flyBG.Parent = currentRoot
-		end
-
-		local moveDir = currentHum.MoveDirection
-		local vertical = 0
-		if UserInputService.KeyboardEnabled then
-			if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
-				vertical += 1
-			end
-			if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
-				vertical -= 1
-			end
-		end
-		if UserInputService.TouchEnabled and currentHum.Jump then
-			vertical += 0.65
-		end
-
-		local camLook = cam.CFrame.LookVector
-		local flatLook = Vector3.new(camLook.X, 0, camLook.Z)
-		if flatLook.Magnitude > 0.001 then
-			flatLook = flatLook.Unit
-		end
-
-		local velocity = moveDir * FLY_SPEED + Vector3.new(0, vertical * FLY_SPEED * 0.85, 0)
-		if moveDir.Magnitude > 0.05 and UserInputService.TouchEnabled then
-			velocity += flatLook * (moveDir.Magnitude * FLY_SPEED * 0.25)
-		end
-
-		flyBV.Velocity = velocity
-		flyBG.CFrame = CFrame.lookAt(currentRoot.Position, currentRoot.Position + camLook)
-	end)
-end
-
-local flyButton = makeButton("Fly (PC/Mobile): OFF", 304, theme.amber)
-flyButton.MouseButton1Click:Connect(function()
-	if flying then
-		stopFly()
-		flyButton.Text = "Fly (PC/Mobile): OFF"
-		flyButton.BackgroundColor3 = theme.amber
-	else
-		startFly()
-		flyButton.Text = "Fly (PC/Mobile): ON"
-		flyButton.BackgroundColor3 = theme.green
-	end
-end)
-
-localPlayer.CharacterAdded:Connect(function()
-	if flying then
-		task.wait(0.25)
-		startFly()
-	end
-end)
-
--- Player Spectate + List drawer
-local spectateTarget = nil
-local spectateConn = nil
-local spectateButton
-
-local function applyCameraSubject()
-	local cam = workspace.CurrentCamera
-	if not cam then
-		return
-	end
-	if spectateTarget and spectateTarget.Parent == Players then
-		local char = spectateTarget.Character
-		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		local root = char and char:FindFirstChild("HumanoidRootPart")
-		cam.CameraType = Enum.CameraType.Custom
-		if hum then
-			cam.CameraSubject = hum
-		elseif root then
-			cam.CameraSubject = root
-		end
-	else
-		local hum = getHumanoid()
-		cam.CameraType = Enum.CameraType.Custom
-		if hum then
-			cam.CameraSubject = hum
-		end
-	end
-end
-
-local function stopSpectate()
-	spectateTarget = nil
-	if spectateConn then
-		spectateConn:Disconnect()
-		spectateConn = nil
-	end
-	applyCameraSubject()
-	if spectateButton then
-		spectateButton.Text = spectateDrawerOpen and "Spectate: OFF (List)" or "Spectate: OFF"
-		spectateButton.BackgroundColor3 = theme.cyan
-	end
-end
-
-local function startSpectate(targetPlayer)
-	if not targetPlayer or targetPlayer == localPlayer then
-		return
-	end
-	spectateTarget = targetPlayer
-	if spectateConn then
-		spectateConn:Disconnect()
-		spectateConn = nil
-	end
-	applyCameraSubject()
-	spectateConn = RunService.RenderStepped:Connect(function()
-		if not spectateTarget or spectateTarget.Parent ~= Players then
-			stopSpectate()
-			return
-		end
-		applyCameraSubject()
-	end)
-	if spectateButton then
-		spectateButton.Text = "Spectating: " .. targetPlayer.Name
-		spectateButton.BackgroundColor3 = theme.green
-	end
-end
-
-spectateButton = makeButton("Spectate: OFF", 368, theme.cyan)
-
-spectateDrawer = make("Frame", {
-	Size = UDim2.fromOffset(220, 436),
-	Position = UDim2.new(1, 14, 0, 0),
-	BackgroundColor3 = theme.bg,
-	BorderSizePixel = 0,
-	Visible = false,
-}, frame)
-corner(spectateDrawer, 14)
-make("UIStroke", {
-	Thickness = 1,
-	Color = theme.border,
-	Transparency = 0.35,
-}, spectateDrawer)
-
-local drawerTitle = make("TextLabel", {
-	Size = UDim2.new(1, -20, 0, 36),
-	Position = UDim2.fromOffset(10, 6),
-	BackgroundTransparency = 1,
-	Font = Enum.Font.GothamBold,
-	TextSize = 15,
-	TextXAlignment = Enum.TextXAlignment.Left,
-	TextColor3 = theme.text,
-	Text = "Spectate List",
-}, spectateDrawer)
-
-local refreshBtn = make("TextButton", {
-	Size = UDim2.new(0.5, -14, 0, 30),
-	Position = UDim2.fromOffset(10, 44),
-	BackgroundColor3 = theme.surface,
-	BorderSizePixel = 0,
-	Font = Enum.Font.GothamMedium,
-	TextSize = 12,
-	TextColor3 = theme.text,
-	Text = "Refresh",
-}, spectateDrawer)
-corner(refreshBtn, 8)
-
-local stopSpecBtn = make("TextButton", {
-	Size = UDim2.new(0.5, -14, 0, 30),
-	Position = UDim2.new(0.5, 4, 0, 44),
-	BackgroundColor3 = theme.red,
-	BorderSizePixel = 0,
-	Font = Enum.Font.GothamMedium,
-	TextSize = 12,
-	TextColor3 = theme.text,
-	Text = "Stop",
-}, spectateDrawer)
-corner(stopSpecBtn, 8)
-
-local listScroll = make("ScrollingFrame", {
-	Size = UDim2.new(1, -20, 1, -90),
-	Position = UDim2.fromOffset(10, 82),
-	BackgroundColor3 = theme.surface,
-	BorderSizePixel = 0,
-	ScrollBarThickness = 4,
-	CanvasSize = UDim2.fromOffset(0, 0),
-	AutomaticCanvasSize = Enum.AutomaticSize.Y,
-}, spectateDrawer)
-corner(listScroll, 10)
-
-local listLayout = make("UIListLayout", {
-	Padding = UDim.new(0, 6),
-	SortOrder = Enum.SortOrder.Name,
-}, listScroll)
-
-make("UIPadding", {
-	PaddingTop = UDim.new(0, 8),
-	PaddingBottom = UDim.new(0, 8),
-	PaddingLeft = UDim.new(0, 8),
-	PaddingRight = UDim.new(0, 8),
-}, listScroll)
-
-local function rebuildSpectateList()
-	for _, child in ipairs(listScroll:GetChildren()) do
-		if child:IsA("TextButton") then
-			child:Destroy()
-		end
-	end
-
-	local others = {}
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= localPlayer then
-			table.insert(others, plr)
-		end
-	end
-	table.sort(others, function(a, b)
-		return string.lower(a.Name) < string.lower(b.Name)
-	end)
-
-	for _, plr in ipairs(others) do
-		local isSelected = (spectateTarget == plr)
-		local row = make("TextButton", {
-			Size = UDim2.new(1, 0, 0, 34),
-			BackgroundColor3 = isSelected and theme.green or theme.bg,
-			BorderSizePixel = 0,
-			Font = Enum.Font.GothamMedium,
-			TextSize = 13,
-			TextColor3 = theme.text,
-			Text = isSelected and ("▶ " .. plr.Name) or plr.Name,
-		}, listScroll)
-		corner(row, 8)
-		row.MouseButton1Click:Connect(function()
-			if spectateTarget == plr then
-				stopSpectate()
-			else
-				startSpectate(plr)
-			end
-			rebuildSpectateList()
-		end)
-	end
-end
-
-refreshBtn.MouseButton1Click:Connect(rebuildSpectateList)
-stopSpecBtn.MouseButton1Click:Connect(function()
-	stopSpectate()
-	rebuildSpectateList()
-end)
-
-spectateButton.MouseButton1Click:Connect(function()
-	spectateDrawerOpen = not spectateDrawerOpen
-	spectateDrawer.Visible = panelOpen and spectateDrawerOpen
-	if spectateDrawerOpen then
-		rebuildSpectateList()
-	end
-	if not spectateTarget then
-		spectateButton.Text = spectateDrawerOpen and "Spectate: OFF (List)" or "Spectate: OFF"
-	end
-end)
-
-Players.PlayerAdded:Connect(function()
-	if spectateDrawerOpen then
-		rebuildSpectateList()
-	end
-end)
-
-Players.PlayerRemoving:Connect(function(plr)
-	if spectateTarget == plr then
-		stopSpectate()
-	end
-	if spectateDrawerOpen then
-		rebuildSpectateList()
-	end
-end)
-
-localPlayer.CharacterAdded:Connect(function()
-	if not spectateTarget then
-		task.wait(0.25)
-		applyCameraSubject()
-	end
-end)
-
 local minButton = make("TextButton", {
 	Size = UDim2.fromOffset(34, 34),
 	Position = UDim2.new(1, 12, 0, 6),
@@ -895,7 +469,7 @@ local pageLabel = make("TextLabel", {
 	TextColor3 = theme.mutedText,
 }, frame)
 
-local page1 = { runButton, loopButton, hopButton, flyButton, spectateButton }
+local page1 = { runButton, loopButton, hopButton }
 local page2 = {}
 local page3 = {}
 local currentPage = 1
