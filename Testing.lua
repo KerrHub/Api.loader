@@ -1,1028 +1,464 @@
-print("GUI script started")
-
-local TweenService = game:GetService("TweenService")
-local TeleportService = game:GetService("TeleportService")
-local HttpService = game:GetService("HttpService")
+-- LocalScript: Fast, Smooth, Lag-Free Sky Teleport + Clone + Persisted Drag + Toast
 local Players = game:GetService("Players")
-local UIS = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 
-local localPlayer = Players.LocalPlayer
-local playerGui = localPlayer:WaitForChild("PlayerGui")
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+local camera = workspace.CurrentCamera
 
-local DISCORD_INVITE = "https://discord.gg/QxRKp9wNeE"
+local SKY_OFFSET = Vector3.new(0, 1500, 0) -- Mobile streaming & void-safe height
+local TOGGLE_HOTKEY = Enum.KeyCode.V
+local TOGGLE_COOLDOWN = 0.35 -- Rapid tap lag/race guard
+local DRAG_THRESHOLD = 6
+local invisRemote = ReplicatedStorage:FindFirstChild("SkyInvisRemote")
+
+local function getHotkeyLabel(keyCode: Enum.KeyCode): string
+	local name = keyCode.Name
+	if name == "LeftShift" or name == "RightShift" then
+		return "SHIFT"
+	elseif name == "LeftControl" or name == "RightControl" then
+		return "CTRL"
+	elseif name == "LeftAlt" or name == "RightAlt" then
+		return "ALT"
+	end
+	return string.upper(name)
+end
+
+local hotkeyText = getHotkeyLabel(TOGGLE_HOTKEY)
+local savedBtnScalePos: Vector2? = nil
 
 local gui = Instance.new("ScreenGui")
-gui.Name = "KerrHubGui"
+gui.Name = "SkyCloneInvisGui"
 gui.ResetOnSpawn = false
 gui.Parent = playerGui
 
-local function make(class, props, parent)
-	local object = Instance.new(class)
-	for name, value in pairs(props) do
-		object[name] = value
-	end
-	object.Parent = parent
-	return object
+-- Bigger On/Off Button + Hotkey Badge
+local btn = Instance.new("TextButton")
+btn.Name = "InvisToggle"
+btn.Size = UDim2.fromOffset(196, 48)
+btn.Position = UDim2.new(1, -212, 0, 16)
+btn.BackgroundColor3 = Color3.fromRGB(30, 34, 44)
+btn.Text = ""
+btn.AutoButtonColor = false
+btn.Parent = gui
+
+Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 10)
+
+local btnStroke = Instance.new("UIStroke")
+btnStroke.Color = Color3.fromRGB(85, 98, 122)
+btnStroke.Thickness = 1.2
+btnStroke.Parent = btn
+
+local stateLabel = Instance.new("TextLabel")
+stateLabel.Name = "StateLabel"
+stateLabel.Size = UDim2.new(1, -64, 1, 0)
+stateLabel.Position = UDim2.fromOffset(14, 0)
+stateLabel.BackgroundTransparency = 1
+stateLabel.TextColor3 = Color3.fromRGB(235, 240, 250)
+stateLabel.Font = Enum.Font.GothamBold
+stateLabel.TextSize = 14
+stateLabel.TextXAlignment = Enum.TextXAlignment.Left
+stateLabel.Text = "INVIS: OFF"
+stateLabel.Parent = btn
+
+local hotkeyBadge = Instance.new("TextLabel")
+hotkeyBadge.Name = "HotkeyBadge"
+hotkeyBadge.Size = UDim2.fromOffset(42, 24)
+hotkeyBadge.Position = UDim2.new(1, -52, 0.5, -12)
+hotkeyBadge.BackgroundColor3 = Color3.fromRGB(18, 21, 29)
+hotkeyBadge.BackgroundTransparency = 0.25
+hotkeyBadge.TextColor3 = Color3.fromRGB(195, 206, 226)
+hotkeyBadge.Font = Enum.Font.GothamBold
+hotkeyBadge.TextSize = 11
+hotkeyBadge.Text = hotkeyText
+hotkeyBadge.Parent = btn
+Instance.new("UICorner", hotkeyBadge).CornerRadius = UDim.new(0, 6)
+
+local function clampAndApplyButtonPosition(scaleX: number, scaleY: number)
+	local viewSize = camera.ViewportSize
+	local btnW = btn.AbsoluteSize.X > 0 and btn.AbsoluteSize.X or btn.Size.X.Offset
+	local btnH = btn.AbsoluteSize.Y > 0 and btn.AbsoluteSize.Y or btn.Size.Y.Offset
+	local maxX = math.max(0, viewSize.X - btnW)
+	local maxY = math.max(0, viewSize.Y - btnH)
+
+	local px = math.clamp(scaleX * viewSize.X, 0, maxX)
+	local py = math.clamp(scaleY * viewSize.Y, 0, maxY)
+
+	btn.Position = UDim2.fromOffset(px, py)
+	savedBtnScalePos = Vector2.new(
+		viewSize.X > 0 and (px / viewSize.X) or scaleX,
+		viewSize.Y > 0 and (py / viewSize.Y) or scaleY
+	)
 end
 
-local function corner(parent, radius)
-	make("UICorner", { CornerRadius = UDim.new(0, radius or 10) }, parent)
+local function restoreButtonPosition()
+	if savedBtnScalePos then
+		clampAndApplyButtonPosition(savedBtnScalePos.X, savedBtnScalePos.Y)
+	else
+		btn.Position = UDim2.new(1, -212, 0, 16)
+	end
 end
 
--- Muted, low-contrast ("weak" / modern slate) palette — RGB rainbow removed
-local theme = {
-	bg = Color3.fromRGB(22, 24, 29),
-	surface = Color3.fromRGB(34, 37, 44),
-	surfaceHover = Color3.fromRGB(44, 48, 57),
-	border = Color3.fromRGB(62, 67, 79),
-	text = Color3.fromRGB(205, 210, 219),
-	mutedText = Color3.fromRGB(145, 152, 166),
-	blue = Color3.fromRGB(68, 92, 122),
-	green = Color3.fromRGB(58, 94, 82),
-	red = Color3.fromRGB(112, 62, 70),
-	purple = Color3.fromRGB(82, 70, 108),
-	amber = Color3.fromRGB(116, 92, 58),
-	cyan = Color3.fromRGB(58, 92, 104),
-	light = Color3.fromRGB(186, 191, 200),
-	gold = Color3.fromRGB(132, 114, 72),
-}
+local clickSfx = Instance.new("Sound")
+clickSfx.SoundId = "rbxassetid://6895079853"
+clickSfx.Volume = 0.35
+clickSfx.Parent = btn
 
-local frame = make("Frame", {
-	Size = UDim2.fromOffset(395, 436),
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.5),
-	BackgroundColor3 = theme.bg,
-	BorderSizePixel = 0,
-}, gui)
-corner(frame, 14)
-make("UIDragDetector", {}, frame)
-make("UIStroke", {
-	Thickness = 1,
-	Color = theme.border,
-	Transparency = 0.35,
-}, frame)
+-- Small Notification Container
+local toastHolder = Instance.new("Frame")
+toastHolder.Name = "ToastHolder"
+toastHolder.Size = UDim2.fromOffset(220, 40)
+toastHolder.Position = UDim2.fromOffset(16, 74)
+toastHolder.BackgroundTransparency = 1
+toastHolder.Parent = gui
 
-local title = make("TextLabel", {
-	Size = UDim2.new(1, -116, 0, 45),
-	Position = UDim2.fromOffset(14, 0),
-	BackgroundTransparency = 1,
-	Font = Enum.Font.GothamBold,
-	TextSize = 18,
-	TextXAlignment = Enum.TextXAlignment.Left,
-	TextColor3 = theme.text,
-	Text = "KERR HUB x EVIL 🪐 ",
-}, frame)
+local function syncToastHolder()
+	local absPos = btn.AbsolutePosition
+	local absSize = btn.AbsoluteSize
+	local viewSize = camera.ViewportSize
+	local x = math.clamp(absPos.X + absSize.X - toastHolder.Size.X.Offset, 8, math.max(8, viewSize.X - toastHolder.Size.X.Offset - 8))
+	local y = math.clamp(absPos.Y + absSize.Y + 10, 8, math.max(8, viewSize.Y - toastHolder.Size.Y.Offset - 8))
+	toastHolder.Position = UDim2.fromOffset(x, y)
+end
 
-local discordButton = make("TextButton", {
-	Size = UDim2.fromOffset(82, 28),
-	AnchorPoint = Vector2.new(1, 0.5),
-	Position = UDim2.new(1, -12, 0, 22.5),
-	BackgroundColor3 = theme.surface,
-	AutoButtonColor = false,
-	BorderSizePixel = 0,
-	Font = Enum.Font.GothamMedium,
-	TextSize = 12,
-	TextColor3 = theme.text,
-	Text = "Discord",
-}, frame)
-corner(discordButton, 8)
-make("UIStroke", {
-	Thickness = 1,
-	Color = theme.border,
-	Transparency = 0.45,
-}, discordButton)
-
-local copyingDiscord = false
-discordButton.MouseButton1Click:Connect(function()
-	if copyingDiscord then
-		return
-	end
-	copyingDiscord = true
-
-	local copied = false
-	if type(setclipboard) == "function" then
-		copied = pcall(setclipboard, DISCORD_INVITE)
-	elseif type(toclipboard) == "function" then
-		copied = pcall(toclipboard, DISCORD_INVITE)
-	end
-
-	discordButton.Text = copied and "Copied!" or "No clip"
-	discordButton.BackgroundColor3 = copied and theme.green or theme.red
-	task.wait(1.5)
-	discordButton.Text = "Discord"
-	discordButton.BackgroundColor3 = theme.surface
-	copyingDiscord = false
+task.defer(syncToastHolder)
+btn:GetPropertyChangedSignal("AbsolutePosition"):Connect(syncToastHolder)
+camera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+	restoreButtonPosition()
+	syncToastHolder()
 end)
 
-local function makeButton(text, y, color, textColor)
-	local button = make("TextButton", {
-		Size = UDim2.new(1, -30, 0, 52),
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, y),
-		BackgroundColor3 = color,
-		AutoButtonColor = false,
-		BorderSizePixel = 0,
-		Font = Enum.Font.GothamMedium,
-		TextSize = 16,
-		TextColor3 = textColor or theme.text,
-		Text = text,
-	}, frame)
-	corner(button, 10)
-	make("UIStroke", {
-		Thickness = 1,
-		Color = theme.border,
-		Transparency = 0.55,
-	}, button)
+local activeToast: Frame? = nil
+local toastToken = 0
 
-	local scale = make("UIScale", { Scale = 1 }, button)
-	local function grow(size)
-		TweenService:Create(scale, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = size }):Play()
+local function showNotification(title: string, isEnabled: boolean)
+	syncToastHolder()
+	toastToken += 1
+	local currentToken = toastToken
+
+	if activeToast then
+		activeToast:Destroy()
+		activeToast = nil
 	end
 
-	button.MouseEnter:Connect(function() grow(1.03) end)
-	button.MouseLeave:Connect(function() grow(1) end)
-	button.MouseButton1Down:Connect(function() grow(0.97) end)
-	button.MouseButton1Up:Connect(function() grow(1) end)
-	return button
-end
+	local toast = Instance.new("Frame")
+	toast.Size = UDim2.fromOffset(220, 36)
+	toast.Position = UDim2.fromOffset(24, 0)
+	toast.BackgroundColor3 = isEnabled and Color3.fromRGB(24, 92, 66) or Color3.fromRGB(38, 43, 56)
+	toast.BackgroundTransparency = 1
+	toast.Parent = toastHolder
+	activeToast = toast
 
-local function getRoot()
-	local character = localPlayer.Character
-	return character and character:FindFirstChild("HumanoidRootPart")
-end
+	Instance.new("UICorner", toast).CornerRadius = UDim.new(0, 8)
 
-local function safeChild(parent, index)
-	if not parent then
-		return nil
-	end
-	local ok, children = pcall(function()
-		return parent:GetChildren()
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = isEnabled and Color3.fromRGB(64, 196, 138) or Color3.fromRGB(92, 102, 124)
+	stroke.Thickness = 1
+	stroke.Transparency = 1
+	stroke.Parent = toast
+
+	local dot = Instance.new("Frame")
+	dot.Size = UDim2.fromOffset(8, 8)
+	dot.Position = UDim2.new(0, 12, 0.5, -4)
+	dot.BackgroundColor3 = isEnabled and Color3.fromRGB(92, 235, 165) or Color3.fromRGB(165, 174, 192)
+	dot.BorderSizePixel = 0
+	dot.Parent = toast
+	Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(1, -30, 1, 0)
+	label.Position = UDim2.fromOffset(26, 0)
+	label.BackgroundTransparency = 1
+	label.TextColor3 = Color3.fromRGB(242, 246, 255)
+	label.Font = Enum.Font.GothamMedium
+	label.TextSize = 12
+	label.TextXAlignment = Enum.TextXAlignment.Left
+	label.TextTransparency = 1
+	label.Text = title
+	label.Parent = toast
+
+	local showInfo = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	TweenService:Create(toast, showInfo, { Position = UDim2.fromOffset(0, 0), BackgroundTransparency = 0.08 }):Play()
+	TweenService:Create(stroke, showInfo, { Transparency = 0 }):Play()
+	TweenService:Create(label, showInfo, { TextTransparency = 0 }):Play()
+
+	task.delay(1.6, function()
+		if toastToken ~= currentToken or not toast.Parent then return end
+		local hideInfo = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		local outTween = TweenService:Create(toast, hideInfo, { Position = UDim2.fromOffset(18, 0), BackgroundTransparency = 1 })
+		TweenService:Create(stroke, hideInfo, { Transparency = 1 }):Play()
+		TweenService:Create(label, hideInfo, { TextTransparency = 1 }):Play()
+		outTween:Play()
+		outTween.Completed:Once(function()
+			if toastToken == currentToken and toast.Parent then
+				toast:Destroy()
+				activeToast = nil
+			end
+		end)
 	end)
-	if not ok or type(children) ~= "table" then
-		return nil
-	end
-	return children[index]
 end
 
-local function touchTargets(targets, repeatCount, interDelay, maxTargets)
-	local r = getRoot()
-	if not r or type(firetouchinterest) ~= "function" then
-		return
-	end
-	local reps = math.max(1, repeatCount or 1)
-	local cap = maxTargets or math.huge
-	local seenParts = {}
-	local cleanTargets = {}
-	for _, v in ipairs(targets) do
-		if v and v:IsA("BasePart") and not seenParts[v] then
-			seenParts[v] = true
-			table.insert(cleanTargets, v)
-			if #cleanTargets >= cap then
-				break
-			end
-		end
-	end
-
-	for wave = 1, reps do
-		for _, v in ipairs(cleanTargets) do
-			if v and v.Parent then
-				pcall(function()
-					firetouchinterest(r, v, 0)
-					firetouchinterest(r, v, 1)
-				end)
-			end
-		end
-		if interDelay and interDelay > 0 and wave < reps then
-			task.wait(interDelay)
-		end
-	end
-end
-
-local runButton = makeButton("Touch all disappearing blocks", 48, theme.blue)
-local loopButton = makeButton("Start touch all disappearing blocks loop", 112, theme.green)
-
-local DELAY = 0.05 -- seconds to wait between loop runs (lowered for higher throughput)
-local BLOCK_LOOP_BURST_COUNT = 6 -- waves per loop tick (limit-aware)
-local BLOCK_LOOP_INTER_DELAY = 0.01 -- pause between waves inside a tick
-local BLOCK_LOOP_MAX_TARGETS = 250 -- hard cap to prevent frame lockups
-local PRESS_LOOP_DELAY = 0.25 -- seconds to wait between Loop press button runs
-local PRESS_BURST_COUNT = 24 -- ultra power burst waves per Press button activation
-local PRESS_INTER_BURST_DELAY = 0.015 -- brief pause between burst waves to avoid executor drop
-local PRESS_TELEPORT_ON_BURST = false -- set true only if Gudock requires physical proximity
-local loop = nil
-local loopTickBusy = false
-
-local function collectAllBlocksTargets()
-	local trollPart1 = workspace:FindFirstChild("TrollPart1")
-	local trollStair = workspace:FindFirstChild("TrollStair")
-	local namedPart = trollPart1 and trollPart1:FindFirstChild("\236\130\172\235\157\188\236\167\128\235\138\148 \237\140\140\237\138\184")
-	local stairPart = trollStair and trollStair:FindFirstChild("Part")
-
-	local targets = {
-		workspace:FindFirstChild("Gudock"),
-		safeChild(trollPart1, 47),
-		namedPart,
-		safeChild(trollPart1, 24),
-		safeChild(trollPart1, 2),
-		safeChild(trollPart1, 45),
-		safeChild(trollPart1, 44),
-		safeChild(trollPart1, 43),
-		safeChild(trollPart1, 42),
-		safeChild(trollPart1, 41),
-		safeChild(trollPart1, 40),
-		safeChild(trollPart1, 39),
-		safeChild(trollPart1, 38),
-		safeChild(trollPart1, 37),
-		safeChild(trollPart1, 36),
-		safeChild(trollPart1, 35),
-		safeChild(trollPart1, 34),
-		safeChild(trollPart1, 33),
-		safeChild(trollPart1, 32),
-		safeChild(trollPart1, 31),
-		safeChild(trollPart1, 30),
-		safeChild(trollPart1, 29),
-		safeChild(trollPart1, 28),
-		safeChild(trollPart1, 27),
-		safeChild(trollPart1, 26),
-		safeChild(trollPart1, 25),
-		safeChild(trollPart1, 46),
-		safeChild(trollPart1, 23),
-		safeChild(trollPart1, 22),
-		safeChild(trollPart1, 21),
-		safeChild(trollPart1, 20),
-		safeChild(trollPart1, 19),
-		safeChild(trollPart1, 18),
-		safeChild(trollPart1, 17),
-		safeChild(trollPart1, 16),
-		safeChild(trollPart1, 15),
-		safeChild(trollPart1, 14),
-		safeChild(trollPart1, 13),
-		safeChild(trollPart1, 12),
-		safeChild(trollPart1, 11),
-		safeChild(trollPart1, 10),
-		safeChild(trollPart1, 9),
-		safeChild(trollPart1, 8),
-		safeChild(trollPart1, 7),
-		safeChild(trollPart1, 6),
-		safeChild(trollPart1, 5),
-		safeChild(trollPart1, 4),
-		safeChild(trollPart1, 3),
-		safeChild(trollStair, 55),
-		stairPart,
-		safeChild(trollStair, 28),
-		safeChild(trollStair, 2),
-		safeChild(trollStair, 53),
-		safeChild(trollStair, 52),
-		safeChild(trollStair, 51),
-		safeChild(trollStair, 50),
-		safeChild(trollStair, 49),
-		safeChild(trollStair, 48),
-		safeChild(trollStair, 47),
-		safeChild(trollStair, 46),
-		safeChild(trollStair, 45),
-		safeChild(trollStair, 44),
-		safeChild(trollStair, 43),
-		safeChild(trollStair, 42),
-		safeChild(trollStair, 41),
-		safeChild(trollStair, 40),
-		safeChild(trollStair, 39),
-		safeChild(trollStair, 38),
-		safeChild(trollStair, 37),
-		safeChild(trollStair, 36),
-		safeChild(trollStair, 35),
-		safeChild(trollStair, 34),
-		safeChild(trollStair, 33),
-		safeChild(trollStair, 32),
-		safeChild(trollStair, 31),
-		safeChild(trollStair, 30),
-		safeChild(trollStair, 29),
-		safeChild(trollStair, 54),
-		safeChild(trollStair, 27),
-		safeChild(trollStair, 26),
-		safeChild(trollStair, 25),
-		safeChild(trollStair, 24),
-		safeChild(trollStair, 23),
-		safeChild(trollStair, 22),
-		safeChild(trollStair, 21),
-		safeChild(trollStair, 20),
-		safeChild(trollStair, 19),
-		safeChild(trollStair, 18),
-		safeChild(trollStair, 17),
-		safeChild(trollStair, 16),
-		safeChild(trollStair, 15),
-		safeChild(trollStair, 14),
-		safeChild(trollStair, 13),
-		safeChild(trollStair, 12),
-		safeChild(trollStair, 11),
-		safeChild(trollStair, 10),
-		safeChild(trollStair, 9),
-		safeChild(trollStair, 8),
-		safeChild(trollStair, 7),
-		safeChild(trollStair, 6),
-		safeChild(trollStair, 5),
-		safeChild(trollStair, 4),
-		safeChild(trollStair, 3),
-	}
-
-	local function appendFolderParts(folder)
-		if not folder then
-			return
-		end
-		for _, desc in ipairs(folder:GetDescendants()) do
-			if desc:IsA("BasePart") then
-				table.insert(targets, desc)
-				if #targets >= BLOCK_LOOP_MAX_TARGETS then
-					break
-				end
-			end
-		end
-	end
-
-	appendFolderParts(trollPart1)
-	if #targets < BLOCK_LOOP_MAX_TARGETS then
-		appendFolderParts(trollStair)
-	end
-
-	return targets
-end
-
-local function runScript(isLoopTick)
-	if isLoopTick and loopTickBusy then
-		return
-	end
-	if isLoopTick then
-		loopTickBusy = true
-	end
-
-	local targets = collectAllBlocksTargets()
-	if isLoopTick then
-		touchTargets(targets, BLOCK_LOOP_BURST_COUNT, BLOCK_LOOP_INTER_DELAY, BLOCK_LOOP_MAX_TARGETS)
-		loopTickBusy = false
-	else
-		touchTargets(targets, 3, 0.01, BLOCK_LOOP_MAX_TARGETS)
-	end
-end
-
-runButton.MouseButton1Click:Connect(function()
-	runScript(false)
-end)
-
-loopButton.MouseButton1Click:Connect(function()
-	if loop then
-		task.cancel(loop)
-		loop = nil
-		loopTickBusy = false
-		loopButton.Text = "Start touch all disappearing blocks loop"
-		loopButton.BackgroundColor3 = theme.green
-	else
-		loopButton.Text = "Stop loop"
-		loopButton.BackgroundColor3 = theme.red
-		loop = task.spawn(function()
-			while true do
-				runScript(true)
-				task.wait(DELAY)
-			end
-		end)
-	end
-end)
-
-local hopButton = makeButton("Server hop", 176, theme.purple)
-local hopping = false
-hopButton.MouseButton1Click:Connect(function()
-	if hopping then
-		return
-	end
-	hopping = true
-	hopButton.Text = "Searching..."
-
-	local ok, result = pcall(function()
-		local url = "https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Desc&excludeFullGames=true&limit=100"
-		return HttpService:JSONDecode(game:HttpGet(url))
-	end)
-
-	local choices = {}
-	local seenIds = {}
-	if ok and type(result) == "table" and type(result.data) == "table" then
-		for _, server in ipairs(result.data) do
-			if server.id and not seenIds[server.id] and server.id ~= game.JobId and server.playing and server.maxPlayers and server.playing < server.maxPlayers then
-				seenIds[server.id] = true
-				table.insert(choices, server.id)
-			end
-		end
-	end
-
-	if #choices > 0 then
-		hopButton.Text = "Hopping..."
-		pcall(function()
-			TeleportService:TeleportToPlaceInstance(game.PlaceId, choices[math.random(#choices)], localPlayer)
-		end)
-	else
-		hopButton.Text = "No server found"
-	end
-
-	task.wait(5)
-	hopButton.Text = "Server hop"
-	hopping = false
-end)
-
-local minButton = make("TextButton", {
-	Size = UDim2.fromOffset(34, 34),
-	Position = UDim2.new(1, 12, 0, 6),
-	BackgroundColor3 = theme.surface,
-	BorderSizePixel = 0,
-	Font = Enum.Font.GothamBold,
-	TextSize = 18,
-	TextColor3 = theme.text,
-	Text = "—",
-}, frame)
-corner(minButton, 8)
-
-local leftArrow = make("TextButton", {
-	Size = UDim2.fromOffset(34, 34),
-	Position = UDim2.new(0, -46, 0, 46),
-	BackgroundColor3 = theme.surface,
-	BorderSizePixel = 0,
-	Font = Enum.Font.GothamBold,
-	TextSize = 18,
-	TextColor3 = theme.text,
-	Text = "<",
-}, frame)
-corner(leftArrow, 8)
-
-local rightArrow = make("TextButton", {
-	Size = UDim2.fromOffset(34, 34),
-	Position = UDim2.new(1, 12, 0, 46),
-	BackgroundColor3 = theme.surface,
-	BorderSizePixel = 0,
-	Font = Enum.Font.GothamBold,
-	TextSize = 18,
-	TextColor3 = theme.text,
-	Text = ">",
-}, frame)
-corner(rightArrow, 8)
-
-local pageLabel = make("TextLabel", {
-	Size = UDim2.fromOffset(50, 30),
-	Position = UDim2.new(1, 4, 0, 86),
-	BackgroundTransparency = 1,
-	Font = Enum.Font.GothamMedium,
-	TextSize = 14,
-	TextColor3 = theme.mutedText,
-}, frame)
-
-local page1 = { runButton, loopButton, hopButton }
-local page2 = {}
-local page3 = {}
-local currentPage = 1
-local minimized = false
-
-local fullSize = frame.Size
-local smallSize = UDim2.fromOffset(fullSize.X.Offset, 46)
-local shift = math.floor((fullSize.Y.Offset - 46) / 2)
-
-local function showPage()
-	local pages = { page1, page2, page3 }
-	for pageIndex, list in ipairs(pages) do
-		local visible = (not minimized) and (currentPage == pageIndex)
-		for _, button in ipairs(list) do
-			button.Visible = visible
-		end
-	end
-	leftArrow.Visible = not minimized
-	rightArrow.Visible = not minimized
-	pageLabel.Text = currentPage .. "/3"
-	pageLabel.Visible = not minimized
-	discordButton.Position = minimized and UDim2.new(1, -12, 0.5, 0) or UDim2.new(1, -12, 0, 22.5)
-end
-
-minButton.MouseButton1Click:Connect(function()
-	minimized = not minimized
-	if minimized then
-		frame.Size = smallSize
-		frame.Position -= UDim2.fromOffset(0, shift)
-		minButton.Text = "+"
-	else
-		frame.Size = fullSize
-		frame.Position += UDim2.fromOffset(0, shift)
-		minButton.Text = "—"
-	end
-	showPage()
-end)
-
-leftArrow.MouseButton1Click:Connect(function()
-	currentPage = math.max(1, currentPage - 1)
-	showPage()
-end)
-
-rightArrow.MouseButton1Click:Connect(function()
-	currentPage = math.min(3, currentPage + 1)
-	showPage()
-end)
-
-local function allBlocksScript()
-	local trollPart1 = workspace:FindFirstChild("TrollPart1")
-	local targets = {
-		safeChild(trollPart1, 24),
-		safeChild(trollPart1, 25),
-		safeChild(trollPart1, 23),
-		safeChild(trollPart1, 22),
-		safeChild(trollPart1, 21),
-		safeChild(trollPart1, 20),
-		safeChild(trollPart1, 19),
-		safeChild(trollPart1, 18),
-		safeChild(trollPart1, 17),
-		safeChild(trollPart1, 16),
-		safeChild(trollPart1, 15),
-		safeChild(trollPart1, 14),
-		safeChild(trollPart1, 13),
-		safeChild(trollPart1, 12),
-		safeChild(trollPart1, 11),
-		safeChild(trollPart1, 10),
-		safeChild(trollPart1, 9),
-		safeChild(trollPart1, 8),
-		safeChild(trollPart1, 7),
-		safeChild(trollPart1, 6),
-		safeChild(trollPart1, 5),
-		safeChild(trollPart1, 4),
-		safeChild(trollPart1, 28),
-		safeChild(trollPart1, 26),
-		safeChild(trollPart1, 27),
-	}
-	touchTargets(targets, 3, 0.01)
-end
-
-local allButton = makeButton("Chain reaction: OFF", 48, theme.red)
-table.insert(page2, allButton)
-
-local allOn = false
-local allBusy = false
-allButton.MouseButton1Click:Connect(function()
-	allOn = not allOn
-	allButton.Text = allOn and "Chain reaction: ON" or "Chain reaction: OFF"
-	allButton.BackgroundColor3 = allOn and theme.green or theme.red
-end)
-
-local function onAllTouched(hit)
-	if not hit or not hit.Parent then
-		return
-	end
-	local toucher = Players:GetPlayerFromCharacter(hit.Parent)
-	if not allOn or allBusy or not toucher then
-		return
-	end
-	allBusy = true
-	print("All blocks trigger fired")
-	task.spawn(allBlocksScript)
-	task.wait(3) -- cooldown
-	allBusy = false
-end
-
-task.spawn(function()
-	local folder = workspace:WaitForChild("TrollPart1", 10)
-	if not folder then
-		return
-	end
-
-	local waited = 0
-	while #folder:GetChildren() < 25 and waited < 10 do
-		waited += task.wait(0.5)
-	end
-
-	local children = folder:GetChildren()
-	local count = 0
-	local seen = {}
-
-	local function watch(item)
-		local skip = children[2]
-		if skip and (item == skip or item:IsDescendantOf(skip)) then
-			return
-		end
-		local named = folder:FindFirstChild("\236\130\172\235\157\188\236\167\128\235\138\148 \237\140\140\237\138\184")
-		if named and (item == named or item:IsDescendantOf(named)) then
-			return
-		end
-		if item:IsA("BasePart") and not seen[item] then
-			seen[item] = true
-			count += 1
-			item.Touched:Connect(function(hit)
-				if not hit or not hit.Parent then
-					return
-				end
-				local who = Players:GetPlayerFromCharacter(hit.Parent)
-				if who and allOn and not allBusy then
-					local block = item
-					while block.Parent and block.Parent ~= folder do
-						block = block.Parent
-					end
-					print(who.Name, "fired block number", table.find(folder:GetChildren(), block))
-				end
-				onAllTouched(hit)
-			end)
-		end
-	end
-
-	local function watchBlock(block)
-		if not block then
-			return
-		end
-		watch(block)
-		for _, part in ipairs(block:GetDescendants()) do
-			watch(part)
-		end
-	end
-
-	local numbers = { 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25 }
-	for _, i in ipairs(numbers) do
-		watchBlock(children[i])
-	end
-	print("All blocks watching", count, "parts")
-end)
-
-local function triggerInteractions(rootObj)
-	if not rootObj then
-		return
-	end
-	for _, desc in ipairs(rootObj:GetDescendants()) do
-		if desc:IsA("ProximityPrompt") and type(fireproximityprompt) == "function" then
-			pcall(fireproximityprompt, desc)
-		elseif desc:IsA("ClickDetector") and type(fireclickdetector) == "function" then
-			pcall(fireclickdetector, desc)
-		end
-	end
-end
-
-local function collectGudockTargets()
-	local targets = {}
-	local keywords = { "gudock", "button", "press", "trigger" }
-
-	local mainGudock = workspace:FindFirstChild("Gudock")
-	if mainGudock then
-		if mainGudock:IsA("BasePart") then
-			table.insert(targets, mainGudock)
-		end
-		triggerInteractions(mainGudock)
-		for _, desc in ipairs(mainGudock:GetDescendants()) do
-			if desc:IsA("BasePart") then
-				table.insert(targets, desc)
-			end
-		end
-	end
-
-	for _, obj in ipairs(workspace:GetChildren()) do
-		if obj ~= mainGudock then
-			local lowerName = string.lower(obj.Name)
-			local matched = false
-			for _, kw in ipairs(keywords) do
-				if string.find(lowerName, kw, 1, true) then
-					matched = true
-					break
-				end
-			end
-			if matched then
-				if obj:IsA("BasePart") then
-					table.insert(targets, obj)
-				end
-				triggerInteractions(obj)
-				for _, desc in ipairs(obj:GetDescendants()) do
-					if desc:IsA("BasePart") then
-						table.insert(targets, desc)
-					end
-				end
-			end
-		end
-	end
-
-	return targets
-end
-
-local function teleportRoot(cframe)
-	local r = getRoot()
-	if r then
-		r.CFrame = cframe
-	end
-end
-
-local pressingBurst = false
-local function newScript()
-	if pressingBurst then
-		return
-	end
-	pressingBurst = true
-
-	local root = getRoot()
-	local previousCFrame = root and root.CFrame
-	local mainGudock = workspace:FindFirstChild("Gudock")
-	local targets = collectGudockTargets()
-
-	if PRESS_TELEPORT_ON_BURST and mainGudock and root then
-		local targetCFrame = mainGudock:IsA("BasePart") and mainGudock.CFrame
-			or (mainGudock:FindFirstChildWhichIsA("BasePart", true) and mainGudock:FindFirstChildWhichIsA("BasePart", true).CFrame)
-		if targetCFrame then
-			root.CFrame = targetCFrame + Vector3.new(0, 3, 0)
-		end
-	end
-
-	touchTargets(targets, PRESS_BURST_COUNT, PRESS_INTER_BURST_DELAY)
-
-	if PRESS_TELEPORT_ON_BURST and previousCFrame and root then
-		task.wait(0.05)
-		root.CFrame = previousCFrame
-	end
-
-	pressingBurst = false
-end
-
-local newButton = makeButton("Press button (ULTRA)", 112, theme.blue)
-newButton.MouseButton1Click:Connect(newScript)
-table.insert(page2, newButton)
-
-local page3Button = makeButton("Teleport to troll part (green)", 48, theme.green)
-page3Button.MouseButton1Click:Connect(function()
-	teleportRoot(CFrame.new(-72, 147, -73))
-end)
-table.insert(page3, page3Button)
-
-local page3Button2 = makeButton("Teleport to troll part (blue)", 112, theme.blue)
-page3Button2.MouseButton1Click:Connect(function()
-	teleportRoot(CFrame.new(-73, 248, -1))
-end)
-table.insert(page3, page3Button2)
-
-local page3Button3 = makeButton("Teleport to end", 176, theme.light, theme.bg)
-page3Button3.MouseButton1Click:Connect(function()
-	teleportRoot(CFrame.new(283, 347, -33))
-end)
-table.insert(page3, page3Button3)
-
-local page3Button4 = makeButton("Teleport to spawn", 240, theme.gold, theme.bg)
-page3Button4.MouseButton1Click:Connect(function()
-	teleportRoot(CFrame.new(-5, 3, -5))
-end)
-table.insert(page3, page3Button4)
-
--- Bind once and gate with plainOn instead of stacking Touched connections inside a loop
-local plainOn = false
-local plainButton = makeButton("Automatic press button: OFF", 304, theme.red)
-table.insert(page1, plainButton)
-
-task.spawn(function()
-	local folder = workspace:WaitForChild("TrollPart1", 10)
-	local part = safeChild(folder, 3)
-	if part and part:IsA("BasePart") then
-		part.Touched:Connect(function(hit)
-			if not plainOn or not hit or not hit.Parent then
-				return
-			end
-			if hit.Parent:FindFirstChild("Humanoid") then
-				touchTargets(collectGudockTargets(), 8, 0.01)
-			end
-		end)
-	end
-end)
-
-plainButton.MouseButton1Click:Connect(function()
-	plainOn = not plainOn
-	plainButton.Text = plainOn and "Automatic press button: ON" or "Automatic press button: OFF"
-	plainButton.BackgroundColor3 = plainOn and theme.green or theme.red
-end)
-
-local function page2NewScript()
-	touchTargets(collectGudockTargets(), 6, 0.01)
-end
-
-local page2NewButton = makeButton("Loop press button", 176, theme.gold, theme.bg)
-local page2Loop = nil
-page2NewButton.MouseButton1Click:Connect(function()
-	if page2Loop then
-		task.cancel(page2Loop)
-		page2Loop = nil
-		page2NewButton.Text = "Loop press button"
-	else
-		page2NewButton.Text = "Stop loop"
-		page2Loop = task.spawn(function()
-			while true do
-				page2NewScript()
-				task.wait(PRESS_LOOP_DELAY)
-			end
-		end)
-	end
-end)
-table.insert(page2, page2NewButton)
-
--- Invisibility (Ghost) module — v1.6 integrated into KERR HUB
-local INVIS_VERSION = 1.6
-local invisButton = makeButton("Invisibility: OFF", 240, theme.red)
-table.insert(page1, invisButton)
-
-local invisOn = false
+-- Lightweight cached clone (avoids heavy re-cloning stutter on mobile)
+local isOn = false
 local isBusy = false
-local savedPartTrans = {}
-local savedDecalTrans = {}
-local seatWatcherConn
-local charAddedConn
-local keybindConn
+local lastToggleTime = 0
+local savedCFrame: CFrame? = nil
+local cachedClone: Model? = nil
+local cachedCloneHum: Humanoid? = nil
+local cachedCloneRoot: BasePart? = nil
+local cachedChar: Model? = nil
+local cachedParts: { BasePart } = {}
+local cachedRoot: BasePart? = nil
 
-local function syncInvisButton()
-	invisButton.Text = invisOn and "Invisibility: ON" or "Invisibility: OFF"
-	invisButton.BackgroundColor3 = invisOn and theme.green or theme.red
-end
-
-local function clearSavedVisuals()
-	table.clear(savedPartTrans)
-	table.clear(savedDecalTrans)
-end
-
-local function captureVisuals(char)
-	clearSavedVisuals()
-	for _, desc in ipairs(char:GetDescendants()) do
-		if desc:IsA("BasePart") and desc.Name ~= "HumanoidRootPart" then
-			savedPartTrans[desc] = desc.Transparency
-		elseif desc:IsA("Decal") or desc:IsA("Texture") then
-			savedDecalTrans[desc] = desc.Transparency
+local function rebuildPartCache(char: Model)
+	table.clear(cachedParts)
+	cachedChar = char
+	cachedRoot = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	for _, d in ipairs(char:GetDescendants()) do
+		if d:IsA("BasePart") then
+			table.insert(cachedParts, d)
 		end
 	end
 end
 
-local function applyGhostVisuals(char, ghostAlpha)
-	for _, desc in ipairs(char:GetDescendants()) do
-		if desc:IsA("BasePart") and desc.Name ~= "HumanoidRootPart" then
-			if savedPartTrans[desc] == nil then
-				savedPartTrans[desc] = desc.Transparency
+local function destroyCachedClone()
+	if cachedClone then
+		cachedClone:Destroy()
+		cachedClone = nil
+		cachedCloneHum = nil
+		cachedCloneRoot = nil
+	end
+end
+
+local function ensureCachedClone(char: Model): (Model?, Humanoid?, BasePart?)
+	if cachedClone and cachedClone.Parent and cachedChar == char and cachedCloneRoot and cachedCloneRoot.Parent then
+		return cachedClone, cachedCloneHum, cachedCloneRoot
+	end
+
+	destroyCachedClone()
+
+	-- Fast lightweight rig using only cached BaseParts (no heavy accessory/script clone spike)
+	local clone = Instance.new("Model")
+	clone.Name = "BodyClone"
+
+	local cloneRoot: BasePart? = nil
+	for _, srcPart in ipairs(cachedParts) do
+		if srcPart.Parent and srcPart.Name ~= "HumanoidRootPart" then
+			local p = Instance.new("Part")
+			p.Name = srcPart.Name
+			p.Size = srcPart.Size
+			p.CFrame = srcPart.CFrame
+			p.Color = srcPart.Color
+			p.Material = srcPart.Material
+			p.Transparency = srcPart.Transparency
+			p.Anchored = true
+			p.CanCollide = false
+			p.CanQuery = false
+			p.CanTouch = false
+			p.CastShadow = false
+			p.Parent = clone
+			if srcPart.Name == "UpperTorso" or srcPart.Name == "Torso" then
+				cloneRoot = p
 			end
-			if savedPartTrans[desc] < 1 then
-				desc.Transparency = math.max(savedPartTrans[desc], ghostAlpha or 0.55)
-			end
-		elseif desc:IsA("Decal") or desc:IsA("Texture") then
-			if savedDecalTrans[desc] == nil then
-				savedDecalTrans[desc] = desc.Transparency
-			end
-			if savedDecalTrans[desc] < 1 then
-				desc.Transparency = 1
-			end
+		end
+	end
+
+	if not cloneRoot then
+		cloneRoot = clone:FindFirstChildWhichIsA("BasePart")
+	end
+
+	local hum = Instance.new("Humanoid")
+	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+	hum.Parent = clone
+
+	if cloneRoot then
+		clone.PrimaryPart = cloneRoot
+	end
+
+	clone.Parent = workspace
+	cachedClone = clone
+	cachedCloneHum = hum
+	cachedCloneRoot = cloneRoot
+	return clone, hum, cloneRoot
+end
+
+local function placeCloneAt(originCFrame: CFrame, visible: boolean)
+	local char = player.Character
+	if not char then return end
+	if cachedChar ~= char then
+		rebuildPartCache(char)
+	end
+
+	local clone, hum, root = ensureCachedClone(char)
+	if not clone or not root then return end
+
+	clone.Parent = visible and workspace or nil
+	if visible then
+		clone:PivotTo(originCFrame)
+		if hum then
+			camera.CameraType = Enum.CameraType.Custom
+			camera.CameraSubject = hum
 		end
 	end
 end
 
-local function restoreVisuals(char)
-	for part, orig in pairs(savedPartTrans) do
-		if part and part.Parent then
-			pcall(function()
-				part.Transparency = orig
-			end)
-		end
+local function fastTeleportBody(targetCFrame: CFrame, anchorInSky: boolean)
+	local char = player.Character
+	if not char then return end
+	if cachedChar ~= char then
+		rebuildPartCache(char)
 	end
-	for decal, orig in pairs(savedDecalTrans) do
-		if decal and decal.Parent then
-			pcall(function()
-				decal.Transparency = orig
-			end)
-		end
-	end
-	clearSavedVisuals()
-	if char then
-		for _, p in ipairs(char:GetDescendants()) do
-			if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" and p.Transparency == 0.55 then
-				p.Transparency = 0
-			end
+	local root = cachedRoot
+	if not root or not root.Parent then return end
+
+	-- Single-pass physics zero + anchor before pivot to avoid frame-to-frame jitter
+	root.Anchored = anchorInSky
+	root.AssemblyLinearVelocity = Vector3.zero
+	root.AssemblyAngularVelocity = Vector3.zero
+
+	char:PivotTo(targetCFrame)
+
+	for i = 1, #cachedParts do
+		local p = cachedParts[i]
+		if p.Parent then
+			p.AssemblyLinearVelocity = Vector3.zero
+			p.AssemblyAngularVelocity = Vector3.zero
 		end
 	end
 end
 
-local function destroySeat()
-	if seatWatcherConn then
-		pcall(function()
-			seatWatcherConn:Disconnect()
-		end)
-		seatWatcherConn = nil
-	end
-	local seat = workspace:FindFirstChild("invischair")
-	if seat then
-		pcall(function()
-			seat:Destroy()
-		end)
-	end
+local function setButtonVisual(enabled: boolean)
+	stateLabel.Text = enabled and "INVIS: ON" or "INVIS: OFF"
+	btn.BackgroundColor3 = enabled and Color3.fromRGB(36, 130, 92) or Color3.fromRGB(30, 34, 44)
+	btnStroke.Color = enabled and Color3.fromRGB(78, 212, 152) or Color3.fromRGB(85, 98, 122)
 end
 
-local function setInvisibility(targetState)
-	if isBusy then
-		return
-	end
-	if targetState == invisOn then
-		return
-	end
+local function toggleInvis()
+	local now = os.clock()
+	if isBusy or (now - lastToggleTime) < TOGGLE_COOLDOWN then return end
+	lastToggleTime = now
 
-	local char = localPlayer.Character
-	local root = char and char:FindFirstChild("HumanoidRootPart")
-	local torso = char and (char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso"))
+	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not char or not root or not torso or not hum then
-		return
+	if not char or not hum then return end
+	if cachedChar ~= char then
+		rebuildPartCache(char)
 	end
+	local root = cachedRoot
+	if not root then return end
 
 	isBusy = true
-	invisOn = targetState
-	syncInvisButton()
+	isOn = not isOn
+	clickSfx:Play()
 
-	if invisOn then
-		captureVisuals(char)
-		applyGhostVisuals(char, 0.55)
+	if isOn then
+		savedCFrame = root.CFrame
+		local skyCFrame = savedCFrame + SKY_OFFSET
 
-		local savedPos = root.CFrame
-		local wasSit = hum.Sit
+		-- Order: body upar anchor -> clone purani jagah -> camera swap (zero mid-air lag)
+		fastTeleportBody(skyCFrame, true)
+		placeCloneAt(savedCFrame, true)
 
-		local ok = pcall(function()
-			root.CFrame = CFrame.new(-25.95, 84, 3537.55)
-		end)
-		if not ok then
-			char:MoveTo(Vector3.new(-25.95, 84, 3537.55))
+		if invisRemote and invisRemote:IsA("RemoteEvent") then
+			task.defer(function()
+				invisRemote:FireServer(true, skyCFrame, savedCFrame)
+			end)
 		end
 
-		task.wait(0.15)
-		destroySeat()
-
-		local Seat = Instance.new("Seat")
-		Seat.Anchored = false
-		Seat.CanCollide = false
-		Seat.Name = "invischair"
-		Seat.Transparency = 1
-		Seat.CFrame = CFrame.new(-25.95, 84, 3537.55)
-		Seat.Parent = workspace
-
-		local Weld = Instance.new("Weld")
-		Weld.Part0 = Seat
-		Weld.Part1 = torso
-		Weld.Parent = Seat
-
-		Seat.CFrame = savedPos
-		hum.Sit = wasSit
-
-		seatWatcherConn = RunService.Heartbeat:Connect(function()
-			if not invisOn then
-				return
-			end
-			local curChar = localPlayer.Character
-			local curTorso = curChar and (curChar:FindFirstChild("Torso") or curChar:FindFirstChild("UpperTorso"))
-			local curSeat = workspace:FindFirstChild("invischair")
-			if not curChar or not curTorso or not curSeat then
-				invisOn = false
-				syncInvisButton()
-				destroySeat()
-				if curChar then
-					restoreVisuals(curChar)
-				end
-				return
-			end
-			local curWeld = curSeat:FindFirstChildOfClass("Weld")
-			if not curWeld or not curWeld.Part1 or curWeld.Part1.Parent ~= curChar then
-				pcall(function()
-					curWeld = curWeld or Instance.new("Weld")
-					curWeld.Part0 = curSeat
-					curWeld.Part1 = curTorso
-					curWeld.Parent = curSeat
-				end)
-			end
-			applyGhostVisuals(curChar, 0.55)
-		end)
+		setButtonVisual(true)
+		showNotification("Invisibility ON • Fast TP", true)
 	else
-		destroySeat()
-		restoreVisuals(char)
+		local returnCFrame = savedCFrame or root.CFrame
+
+		-- Order: body return -> camera back -> hide clone
+		fastTeleportBody(returnCFrame, false)
+		camera.CameraType = Enum.CameraType.Custom
+		camera.CameraSubject = hum
+		placeCloneAt(returnCFrame, false)
+
+		if invisRemote and invisRemote:IsA("RemoteEvent") then
+			task.defer(function()
+				invisRemote:FireServer(false, returnCFrame)
+			end)
+		end
+
+		setButtonVisual(false)
+		showNotification("Invisibility OFF • Returned", false)
 	end
 
 	isBusy = false
 end
 
-local function toggleInvis()
-	setInvisibility(not invisOn)
-end
+-- Drag + Click separation (Mouse + Touch) with scale-based persistence
+local dragging = false
+local movedEnough = false
+local dragInput: InputObject? = nil
+local dragStartPos = Vector2.zero
+local startGuiPos = UDim2.new()
 
-if not _G.InvisGhostInvisLoaded or _G.InvisGhostInvisLoaded < INVIS_VERSION then
-	_G.InvisGhostInvisLoaded = INVIS_VERSION
-end
+btn.InputBegan:Connect(function(input: InputObject)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		movedEnough = false
+		dragInput = input
+		dragStartPos = input.Position
+		startGuiPos = btn.Position
+	end
+end)
 
-charAddedConn = localPlayer.CharacterAdded:Connect(function(newChar)
-	destroySeat()
-	clearSavedVisuals()
-	if invisOn then
-		invisOn = false
-		syncInvisButton()
-		task.wait(0.3)
-		if newChar and newChar.Parent then
-			setInvisibility(true)
+UserInputService.InputChanged:Connect(function(input: InputObject)
+	if not dragging or input ~= dragInput then return end
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		local delta = input.Position - dragStartPos
+		if delta.Magnitude >= DRAG_THRESHOLD then
+			movedEnough = true
+		end
+		if movedEnough then
+			local viewSize = camera.ViewportSize
+			local rawX = startGuiPos.X.Scale * viewSize.X + startGuiPos.X.Offset + delta.X
+			local rawY = startGuiPos.Y.Scale * viewSize.Y + startGuiPos.Y.Offset + delta.Y
+			local scaleX = viewSize.X > 0 and (rawX / viewSize.X) or 0
+			local scaleY = viewSize.Y > 0 and (rawY / viewSize.Y) or 0
+			clampAndApplyButtonPosition(scaleX, scaleY)
 		end
 	end
 end)
 
-keybindConn = UIS.InputBegan:Connect(function(input, gpe)
-	if gpe then
-		return
+UserInputService.InputEnded:Connect(function(input: InputObject)
+	if input == dragInput then
+		local wasClick = dragging and not movedEnough
+		dragging = false
+		dragInput = nil
+		if wasClick then
+			toggleInvis()
+		end
 	end
-	if input.KeyCode == Enum.KeyCode.Z then
+end)
+
+UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+	if gameProcessed then return end
+	if input.KeyCode == TOGGLE_HOTKEY then
 		toggleInvis()
 	end
 end)
 
-_G.ToggleInvisGhost = toggleInvis
-invisButton.MouseButton1Click:Connect(toggleInvis)
+player.CharacterAdded:Connect(function(char)
+	isOn = false
+	isBusy = false
+	savedCFrame = nil
+	destroyCachedClone()
+	rebuildPartCache(char)
+	setButtonVisual(false)
+	task.defer(function()
+		restoreButtonPosition()
+		syncToastHolder()
+	end)
+end)
 
-showPage()
+if player.Character then
+	rebuildPartCache(player.Character)
+end
