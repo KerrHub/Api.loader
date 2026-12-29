@@ -249,15 +249,15 @@ end
 local runButton = makeButton("Touch all disappearing blocks", 48, theme.blue)
 local loopButton = makeButton("Start touch all disappearing blocks loop", 112, theme.green)
 
-local DELAY = 0.05 -- seconds to wait between loop runs (lowered for higher throughput)
-local BLOCK_LOOP_BURST_COUNT = 6 -- waves per loop tick (limit-aware)
-local BLOCK_LOOP_INTER_DELAY = 0.01 -- pause between waves inside a tick
-local BLOCK_LOOP_MAX_TARGETS = 250 -- hard cap to prevent frame lockups
+local DELAY = 0.03 -- seconds to wait between loop runs (max throughput)
+local BLOCK_LOOP_BURST_COUNT = 10 -- waves per loop tick (upgraded)
+local BLOCK_LOOP_INTER_DELAY = 0.008 -- pause between waves inside a tick
+local BLOCK_LOOP_MAX_TARGETS = 450 -- expanded target cap
 local PRESS_LOOP_DELAY = 0.25 -- seconds to wait between Loop press button runs
 local PRESS_BURST_COUNT = 24 -- ultra power burst waves per Press button activation
 local PRESS_INTER_BURST_DELAY = 0.015 -- brief pause between burst waves to avoid executor drop
 local PRESS_TELEPORT_ON_BURST = false -- set true only if Gudock requires physical proximity
-local FLY_SPEED = 55 -- studs/sec for PC and Mobile fly
+local FLY_SPEED = 60 -- studs/sec for PC and Mobile fly
 local loop = nil
 local loopTickBusy = false
 
@@ -373,6 +373,20 @@ local function collectAllBlocksTargets()
 		safeChild(trollStair, 3),
 	}
 
+	local function appendTouchTransmitters(folder)
+		if not folder then
+			return
+		end
+		for _, desc in ipairs(folder:GetDescendants()) do
+			if desc:IsA("TouchTransmitter") and desc.Parent and desc.Parent:IsA("BasePart") then
+				table.insert(targets, desc.Parent)
+				if #targets >= BLOCK_LOOP_MAX_TARGETS then
+					return
+				end
+			end
+		end
+	end
+
 	local function appendFolderParts(folder)
 		if not folder then
 			return
@@ -381,12 +395,14 @@ local function collectAllBlocksTargets()
 			if desc:IsA("BasePart") then
 				table.insert(targets, desc)
 				if #targets >= BLOCK_LOOP_MAX_TARGETS then
-					break
+					return
 				end
 			end
 		end
 	end
 
+	appendTouchTransmitters(trollPart1)
+	appendTouchTransmitters(trollStair)
 	appendFolderParts(trollPart1)
 	if #targets < BLOCK_LOOP_MAX_TARGETS then
 		appendFolderParts(trollStair)
@@ -408,7 +424,7 @@ local function runScript(isLoopTick)
 		touchTargets(targets, BLOCK_LOOP_BURST_COUNT, BLOCK_LOOP_INTER_DELAY, BLOCK_LOOP_MAX_TARGETS)
 		loopTickBusy = false
 	else
-		touchTargets(targets, 3, 0.01, BLOCK_LOOP_MAX_TARGETS)
+		touchTargets(targets, 4, 0.008, BLOCK_LOOP_MAX_TARGETS)
 	end
 end
 
@@ -474,7 +490,114 @@ hopButton.MouseButton1Click:Connect(function()
 	hopping = false
 end)
 
--- Built-in Fly (PC + Mobile)
+-- Mobile & PC Joystick HUD for Fly (shown only when Fly is ON)
+local joyFrame = make("Frame", {
+	Size = UDim2.fromOffset(146, 176),
+	AnchorPoint = Vector2.new(0, 1),
+	Position = UDim2.new(0, 24, 1, -28),
+	BackgroundTransparency = 1,
+	Visible = false,
+}, gui)
+
+local joyBase = make("Frame", {
+	Size = UDim2.fromOffset(112, 112),
+	Position = UDim2.fromOffset(17, 54),
+	BackgroundColor3 = theme.bg,
+	BackgroundTransparency = 0.25,
+	BorderSizePixel = 0,
+}, joyFrame)
+corner(joyBase, 56)
+make("UIStroke", { Thickness = 1.5, Color = theme.border, Transparency = 0.35 }, joyBase)
+
+local joyThumb = make("Frame", {
+	Size = UDim2.fromOffset(44, 44),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	BackgroundColor3 = theme.surfaceHover,
+	BorderSizePixel = 0,
+}, joyBase)
+corner(joyThumb, 22)
+make("UIStroke", { Thickness = 1, Color = theme.text, Transparency = 0.5 }, joyThumb)
+
+local upBtn = make("TextButton", {
+	Size = UDim2.fromOffset(66, 36),
+	Position = UDim2.fromOffset(6, 8),
+	BackgroundColor3 = theme.surface,
+	BorderSizePixel = 0,
+	Font = Enum.Font.GothamBold,
+	TextSize = 13,
+	TextColor3 = theme.text,
+	Text = "UP",
+}, joyFrame)
+corner(upBtn, 8)
+
+local downBtn = make("TextButton", {
+	Size = UDim2.fromOffset(66, 36),
+	Position = UDim2.fromOffset(74, 8),
+	BackgroundColor3 = theme.surface,
+	BorderSizePixel = 0,
+	Font = Enum.Font.GothamBold,
+	TextSize = 13,
+	TextColor3 = theme.text,
+	Text = "DOWN",
+}, joyFrame)
+corner(downBtn, 8)
+
+local joyVector = Vector2.zero
+local joyActive = false
+local joyInputId = nil
+local verticalHold = 0
+
+upBtn.MouseButton1Down:Connect(function() verticalHold = 1 end)
+upBtn.MouseButton1Up:Connect(function() if verticalHold == 1 then verticalHold = 0 end end)
+upBtn.MouseLeave:Connect(function() if verticalHold == 1 then verticalHold = 0 end end)
+
+downBtn.MouseButton1Down:Connect(function() verticalHold = -1 end)
+downBtn.MouseButton1Up:Connect(function() if verticalHold == -1 then verticalHold = 0 end end)
+downBtn.MouseLeave:Connect(function() if verticalHold == -1 then verticalHold = 0 end end)
+
+local function updateJoystickFromPos(screenPos)
+	local center = joyBase.AbsolutePosition + (joyBase.AbsoluteSize * 0.5)
+	local radius = (joyBase.AbsoluteSize.X * 0.5) - 18
+	local delta = screenPos - center
+	if delta.Magnitude > radius then
+		delta = delta.Unit * radius
+	end
+	joyThumb.Position = UDim2.fromOffset(joyBase.AbsoluteSize.X * 0.5 + delta.X, joyBase.AbsoluteSize.Y * 0.5 + delta.Y)
+	joyVector = Vector2.new(delta.X / radius, -(delta.Y / radius))
+end
+
+local function resetJoystick()
+	joyActive = false
+	joyInputId = nil
+	joyVector = Vector2.zero
+	joyThumb.Position = UDim2.fromScale(0.5, 0.5)
+end
+
+joyBase.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+		joyActive = true
+		joyInputId = input
+		updateJoystickFromPos(Vector2.new(input.Position.X, input.Position.Y))
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if not joyActive or input ~= joyInputId then
+		return
+	end
+	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement then
+		updateJoystickFromPos(Vector2.new(input.Position.X, input.Position.Y))
+	end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+	if input == joyInputId then
+		resetJoystick()
+	end
+end)
+
+-- Built-in Fly (PC + Mobile) — fixed zero-gravity hover (no automatic down)
 local flying = false
 local flyConn = nil
 local flyBV = nil
@@ -482,6 +605,9 @@ local flyBG = nil
 
 local function stopFly()
 	flying = false
+	joyFrame.Visible = false
+	verticalHold = 0
+	resetJoystick()
 	if flyConn then
 		flyConn:Disconnect()
 		flyConn = nil
@@ -508,22 +634,24 @@ local function startFly()
 	end
 	stopFly()
 	flying = true
+	joyFrame.Visible = true
 	hum.PlatformStand = true
 
 	flyBV = Instance.new("BodyVelocity")
 	flyBV.Name = "KerrFlyVelocity"
-	flyBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+	flyBV.MaxForce = Vector3.new(1e6, 1e6, 1e6)
 	flyBV.Velocity = Vector3.zero
 	flyBV.Parent = root
 
 	flyBG = Instance.new("BodyGyro")
 	flyBG.Name = "KerrFlyGyro"
-	flyBG.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
-	flyBG.P = 3000
-	flyBG.CFrame = workspace.CurrentCamera.CFrame
+	flyBG.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+	flyBG.P = 12000
+	flyBG.D = 250
+	flyBG.CFrame = root.CFrame
 	flyBG.Parent = root
 
-	flyConn = RunService.RenderStepped:Connect(function()
+	flyConn = RunService.Stepped:Connect(function()
 		if not flying then
 			return
 		end
@@ -534,6 +662,9 @@ local function startFly()
 			return
 		end
 
+		if not currentHum.PlatformStand then
+			currentHum.PlatformStand = true
+		end
 		if flyBV.Parent ~= currentRoot then
 			flyBV.Parent = currentRoot
 		end
@@ -541,33 +672,51 @@ local function startFly()
 			flyBG.Parent = currentRoot
 		end
 
-		local moveDir = currentHum.MoveDirection
-		local vertical = 0
+		local camCF = cam.CFrame
+		local forward = Vector3.new(camCF.LookVector.X, 0, camCF.LookVector.Z)
+		if forward.Magnitude > 0.001 then
+			forward = forward.Unit
+		else
+			forward = Vector3.new(0, 0, -1)
+		end
+		local right = Vector3.new(camCF.RightVector.X, 0, camCF.RightVector.Z)
+		if right.Magnitude > 0.001 then
+			right = right.Unit
+		else
+			right = Vector3.new(1, 0, 0)
+		end
+
+		local moveVec = Vector3.zero
+
+		-- Joystick input (works on both Mobile and PC)
+		if joyVector.Magnitude > 0.05 then
+			moveVec += (right * joyVector.X) + (forward * joyVector.Y)
+		end
+
+		-- Mobile default movement joystick fallback
+		local humMove = currentHum.MoveDirection
+		if humMove.Magnitude > 0.05 then
+			moveVec += Vector3.new(humMove.X, 0, humMove.Z)
+		end
+
+		-- PC keyboard fallback
+		local vertical = verticalHold
 		if UserInputService.KeyboardEnabled then
-			if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+			if UserInputService:IsKeyDown(Enum.KeyCode.Space) or UserInputService:IsKeyDown(Enum.KeyCode.E) then
 				vertical += 1
 			end
-			if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+			if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.Q) then
 				vertical -= 1
 			end
 		end
-		if UserInputService.TouchEnabled and currentHum.Jump then
-			vertical += 0.65
+
+		if moveVec.Magnitude > 1 then
+			moveVec = moveVec.Unit
 		end
 
-		local camLook = cam.CFrame.LookVector
-		local flatLook = Vector3.new(camLook.X, 0, camLook.Z)
-		if flatLook.Magnitude > 0.001 then
-			flatLook = flatLook.Unit
-		end
-
-		local velocity = moveDir * FLY_SPEED + Vector3.new(0, vertical * FLY_SPEED * 0.85, 0)
-		if moveDir.Magnitude > 0.05 and UserInputService.TouchEnabled then
-			velocity += flatLook * (moveDir.Magnitude * FLY_SPEED * 0.25)
-		end
-
-		flyBV.Velocity = velocity
-		flyBG.CFrame = CFrame.lookAt(currentRoot.Position, currentRoot.Position + camLook)
+		local finalVelocity = Vector3.new(moveVec.X * FLY_SPEED, vertical * FLY_SPEED * 0.85, moveVec.Z * FLY_SPEED)
+		flyBV.Velocity = finalVelocity
+		flyBG.CFrame = CFrame.lookAt(currentRoot.Position, currentRoot.Position + camCF.LookVector)
 	end)
 end
 
