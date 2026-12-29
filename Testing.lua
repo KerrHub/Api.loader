@@ -1,692 +1,276 @@
--- Kerr hub Black & White Aesthetic UI Design + Troll is a Pinning Tower 2 Script (Responsive Fix)
 print("GUI script started")
 
-local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
 local TeleportService = game:GetService("TeleportService")
 local HttpService = game:GetService("HttpService")
-local RunService = game:GetService("RunService")
-local CoreGui = game:GetService("CoreGui")
+local Players = game:GetService("Players")
 
-local LocalPlayer = Players.LocalPlayer
+local localPlayer = Players.LocalPlayer
+local playerGui = localPlayer:WaitForChild("PlayerGui")
 
--- Configuration
-local Config = {
-	FolderName = "Kerr hub",
-	HubName = "Kerr hub",
-	Subtitle = "biyxznd",
-	LogoUrl = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/ee9e294b-1188-4e15-a17d-e98e53669cdb.jpeg",
-	BackgroundUrl = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/refs/heads/main/11566d5c1b4f1b9aa309e3bef5ad6bfa.jpg",
-	BackgroundTransparency = 0.72,
+local gui = Instance.new("ScreenGui")
+gui.Name = "KerrHubGui"
+gui.ResetOnSpawn = false
+gui.Parent = playerGui
+
+local function make(class, props, parent)
+	local object = Instance.new(class)
+	for name, value in pairs(props) do
+		object[name] = value
+	end
+	object.Parent = parent
+	return object
+end
+
+local function corner(parent, radius)
+	make("UICorner", { CornerRadius = UDim.new(0, radius or 10) }, parent)
+end
+
+-- Muted, low-contrast ("weak" / modern slate) palette — RGB rainbow removed
+local theme = {
+	bg = Color3.fromRGB(22, 24, 29),
+	surface = Color3.fromRGB(34, 37, 44),
+	surfaceHover = Color3.fromRGB(44, 48, 57),
+	border = Color3.fromRGB(62, 67, 79),
+	text = Color3.fromRGB(205, 210, 219),
+	mutedText = Color3.fromRGB(145, 152, 166),
+	blue = Color3.fromRGB(68, 92, 122),
+	green = Color3.fromRGB(58, 94, 82),
+	red = Color3.fromRGB(112, 62, 70),
+	purple = Color3.fromRGB(82, 70, 108),
+	amber = Color3.fromRGB(116, 92, 58),
+	cyan = Color3.fromRGB(58, 92, 104),
+	light = Color3.fromRGB(186, 191, 200),
+	gold = Color3.fromRGB(132, 114, 72),
 }
 
-local function ensureHubFolder()
-	if typeof(makefolder) == "function" then
-		pcall(function()
-			if not (typeof(isfolder) == "function" and isfolder(Config.FolderName)) then
-				makefolder(Config.FolderName)
-			end
-		end)
-	end
-end
+local frame = make("Frame", {
+	Size = UDim2.fromOffset(395, 436),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	BackgroundColor3 = theme.bg,
+	BorderSizePixel = 0,
+}, gui)
+corner(frame, 14)
+make("UIDragDetector", {}, frame)
+make("UIStroke", {
+	Thickness = 1,
+	Color = theme.border,
+	Transparency = 0.35,
+}, frame)
 
-ensureHubFolder()
+local title = make("TextLabel", {
+	Size = UDim2.new(1, -24, 0, 45),
+	Position = UDim2.fromOffset(12, 0),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.GothamBold,
+	TextSize = 18,
+	TextColor3 = theme.text,
+	Text = "KERR HUB",
+}, frame)
 
-local function resolveImageUrl(url, fileName)
-	if not url or url == "" then
-		return ""
-	end
-	if typeof(getcustomasset) == "function" and typeof(writefile) == "function" and typeof(game.HttpGet) == "function" then
-		local filePath = Config.FolderName .. "/" .. fileName
-		local ok, assetId = pcall(function()
-			local imageBytes = game:HttpGet(url)
-			writefile(filePath, imageBytes)
-			return getcustomasset(filePath)
-		end)
-		if ok and assetId then
-			return assetId
-		end
-	end
-	return url
-end
+local function makeButton(text, y, color, textColor)
+	local button = make("TextButton", {
+		Size = UDim2.new(1, -30, 0, 52),
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, y),
+		BackgroundColor3 = color,
+		AutoButtonColor = false,
+		BorderSizePixel = 0,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 16,
+		TextColor3 = textColor or theme.text,
+		Text = text,
+	}, frame)
+	corner(button, 10)
+	make("UIStroke", {
+		Thickness = 1,
+		Color = theme.border,
+		Transparency = 0.55,
+	}, button)
 
-local ResolvedBrandLogo = resolveImageUrl(Config.LogoUrl, "kerr_hub_logo.jpeg")
-local ResolvedBackground = resolveImageUrl(Config.BackgroundUrl, "kerr_hub_bg.jpeg")
-
-local function getGuiParent()
-	if typeof(gethui) == "function" then
-		local ok, hui = pcall(gethui)
-		if ok and hui then
-			return hui
-		end
-	end
-	local okCore, core = pcall(function()
-		return CoreGui
-	end)
-	if okCore and core then
-		return core
-	end
-	return LocalPlayer:WaitForChild("PlayerGui")
-end
-
-local parentGui = getGuiParent()
-local existing = parentGui:FindFirstChild("KerrHubUI")
-if existing then
-	existing:Destroy()
-end
-
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "KerrHubUI"
-ScreenGui.ResetOnSpawn = false
-ScreenGui.IgnoreGuiInset = true
-ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-ScreenGui.Parent = parentGui
-
-local PANEL_WIDTH = 960
-local PANEL_HEIGHT = 560
-
-local MainFrame = Instance.new("Frame")
-MainFrame.Name = "MainFrame"
-MainFrame.Size = UDim2.fromOffset(PANEL_WIDTH, PANEL_HEIGHT)
-MainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-MainFrame.Position = UDim2.fromScale(0.5, 0.5)
-MainFrame.BackgroundColor3 = Color3.fromRGB(10, 10, 12)
-MainFrame.BorderSizePixel = 0
-MainFrame.ClipsDescendants = true
-MainFrame.Active = true
-MainFrame.ZIndex = 2
-MainFrame.Parent = ScreenGui
-
-local MainScale = Instance.new("UIScale")
-MainScale.Parent = MainFrame
-
-local function updateResponsiveScale()
-	local camera = workspace.CurrentCamera
-	local vp = camera and camera.ViewportSize or Vector2.new(1280, 720)
-	local scaleX = (vp.X * 0.92) / PANEL_WIDTH
-	local scaleY = (vp.Y * 0.86) / PANEL_HEIGHT
-	MainScale.Scale = math.clamp(math.min(scaleX, scaleY, 1), 0.42, 1)
-end
-
-updateResponsiveScale()
-if workspace.CurrentCamera then
-	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateResponsiveScale)
-end
-
-local MainCorner = Instance.new("UICorner")
-MainCorner.CornerRadius = UDim.new(0, 14)
-MainCorner.Parent = MainFrame
-
-local MainStroke = Instance.new("UIStroke")
-MainStroke.Color = Color3.fromRGB(245, 245, 247)
-MainStroke.Transparency = 0.84
-MainStroke.Thickness = 1
-MainStroke.Parent = MainFrame
-
-local BackgroundImage = Instance.new("ImageLabel")
-BackgroundImage.Name = "BackgroundImage"
-BackgroundImage.Size = UDim2.fromScale(1, 1)
-BackgroundImage.Position = UDim2.fromScale(0, 0)
-BackgroundImage.BackgroundTransparency = 1
-BackgroundImage.BorderSizePixel = 0
-BackgroundImage.Image = ResolvedBackground
-BackgroundImage.ImageColor3 = Color3.fromRGB(220, 220, 225)
-BackgroundImage.ScaleType = Enum.ScaleType.Crop
-BackgroundImage.ZIndex = 0
-BackgroundImage.Parent = MainFrame
-
-local BackgroundCorner = Instance.new("UICorner")
-BackgroundCorner.CornerRadius = UDim.new(0, 14)
-BackgroundCorner.Parent = BackgroundImage
-
-local BackgroundTint = Instance.new("Frame")
-BackgroundTint.Name = "BackgroundTint"
-BackgroundTint.Size = UDim2.fromScale(1, 1)
-BackgroundTint.Position = UDim2.fromScale(0, 0)
-BackgroundTint.BackgroundColor3 = Color3.fromRGB(8, 8, 10)
-BackgroundTint.BackgroundTransparency = math.clamp(Config.BackgroundTransparency or 0.72, 0, 1)
-BackgroundTint.BorderSizePixel = 0
-BackgroundTint.ZIndex = 1
-BackgroundTint.Parent = MainFrame
-
-local TintCorner = Instance.new("UICorner")
-TintCorner.CornerRadius = UDim.new(0, 14)
-TintCorner.Parent = BackgroundTint
-
--- Top Header Bar
-local TopBar = Instance.new("Frame")
-TopBar.Name = "TopBar"
-TopBar.Size = UDim2.new(1, 0, 0, 62)
-TopBar.Position = UDim2.fromOffset(0, 0)
-TopBar.BackgroundColor3 = Color3.fromRGB(16, 16, 19)
-TopBar.BackgroundTransparency = 0.25
-TopBar.BorderSizePixel = 0
-TopBar.ZIndex = 6
-TopBar.Parent = MainFrame
-
-local TopDivider = Instance.new("Frame")
-TopDivider.Name = "TopDivider"
-TopDivider.Size = UDim2.new(1, 0, 0, 1)
-TopDivider.Position = UDim2.new(0, 0, 1, -1)
-TopDivider.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-TopDivider.BackgroundTransparency = 0.88
-TopDivider.BorderSizePixel = 0
-TopDivider.ZIndex = 7
-TopDivider.Parent = TopBar
-
-local BrandLogo = Instance.new("ImageLabel")
-BrandLogo.Name = "BrandLogo"
-BrandLogo.Size = UDim2.fromOffset(38, 38)
-BrandLogo.Position = UDim2.fromOffset(16, 12)
-BrandLogo.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-BrandLogo.BorderSizePixel = 0
-BrandLogo.Image = ResolvedBrandLogo
-BrandLogo.ScaleType = Enum.ScaleType.Crop
-BrandLogo.ZIndex = 7
-BrandLogo.Parent = TopBar
-
-local BrandLogoCorner = Instance.new("UICorner")
-BrandLogoCorner.CornerRadius = UDim.new(0, 10)
-BrandLogoCorner.Parent = BrandLogo
-
-local BrandLogoStroke = Instance.new("UIStroke")
-BrandLogoStroke.Color = Color3.fromRGB(255, 255, 255)
-BrandLogoStroke.Transparency = 0.45
-BrandLogoStroke.Thickness = 1
-BrandLogoStroke.Parent = BrandLogo
-
-local TitleLabel = Instance.new("TextLabel")
-TitleLabel.Name = "TitleLabel"
-TitleLabel.Size = UDim2.fromOffset(420, 22)
-TitleLabel.Position = UDim2.fromOffset(64, 11)
-TitleLabel.BackgroundTransparency = 1
-TitleLabel.Text = string.upper(Config.HubName) .. " | TROLL IS A PINNING TOWER 2"
-TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-TitleLabel.TextSize = 15
-TitleLabel.Font = Enum.Font.GothamBold
-TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-TitleLabel.ZIndex = 7
-TitleLabel.Parent = TopBar
-
-local SubtitleLabel = Instance.new("TextLabel")
-SubtitleLabel.Name = "SubtitleLabel"
-SubtitleLabel.Size = UDim2.fromOffset(260, 16)
-SubtitleLabel.Position = UDim2.fromOffset(64, 33)
-SubtitleLabel.BackgroundTransparency = 1
-SubtitleLabel.Text = string.upper(Config.Subtitle)
-SubtitleLabel.TextColor3 = Color3.fromRGB(165, 165, 172)
-SubtitleLabel.TextSize = 10
-SubtitleLabel.Font = Enum.Font.GothamMedium
-SubtitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-SubtitleLabel.ZIndex = 7
-SubtitleLabel.Parent = TopBar
-
-local SearchBox = Instance.new("TextBox")
-SearchBox.Name = "SearchBox"
-SearchBox.Size = UDim2.fromOffset(190, 32)
-SearchBox.Position = UDim2.new(1, -246, 0.5, -16)
-SearchBox.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
-SearchBox.BackgroundTransparency = 0.15
-SearchBox.BorderSizePixel = 0
-SearchBox.ClearTextOnFocus = false
-SearchBox.PlaceholderText = "SEARCH..."
-SearchBox.PlaceholderColor3 = Color3.fromRGB(135, 135, 144)
-SearchBox.Text = ""
-SearchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
-SearchBox.TextSize = 11
-SearchBox.Font = Enum.Font.GothamMedium
-SearchBox.TextXAlignment = Enum.TextXAlignment.Left
-SearchBox.ZIndex = 8
-SearchBox.Parent = TopBar
-
-local SearchCorner = Instance.new("UICorner")
-SearchCorner.CornerRadius = UDim.new(0, 8)
-SearchCorner.Parent = SearchBox
-
-local SearchStroke = Instance.new("UIStroke")
-SearchStroke.Color = Color3.fromRGB(255, 255, 255)
-SearchStroke.Transparency = 0.72
-SearchStroke.Thickness = 1
-SearchStroke.Parent = SearchBox
-
-local SearchPadding = Instance.new("UIPadding")
-SearchPadding.PaddingLeft = UDim.new(0, 10)
-SearchPadding.PaddingRight = UDim.new(0, 10)
-SearchPadding.Parent = SearchBox
-
-local CloseButton = Instance.new("TextButton")
-CloseButton.Name = "CloseButton"
-CloseButton.Size = UDim2.fromOffset(32, 32)
-CloseButton.Position = UDim2.new(1, -46, 0.5, -16)
-CloseButton.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
-CloseButton.BackgroundTransparency = 0.15
-CloseButton.BorderSizePixel = 0
-CloseButton.Text = "X"
-CloseButton.TextColor3 = Color3.fromRGB(255, 255, 255)
-CloseButton.TextSize = 13
-CloseButton.Font = Enum.Font.GothamBold
-CloseButton.AutoButtonColor = true
-CloseButton.ZIndex = 8
-CloseButton.Parent = TopBar
-
-local CloseCorner = Instance.new("UICorner")
-CloseCorner.CornerRadius = UDim.new(0, 8)
-CloseCorner.Parent = CloseButton
-
-local CloseStroke = Instance.new("UIStroke")
-CloseStroke.Color = Color3.fromRGB(255, 255, 255)
-CloseStroke.Transparency = 0.72
-CloseStroke.Thickness = 1
-CloseStroke.Parent = CloseButton
-
--- Left Rail
-local Rail = Instance.new("Frame")
-Rail.Name = "Rail"
-Rail.Size = UDim2.new(0, 185, 1, -63)
-Rail.Position = UDim2.fromOffset(0, 63)
-Rail.BackgroundColor3 = Color3.fromRGB(14, 14, 17)
-Rail.BackgroundTransparency = 0.18
-Rail.BorderSizePixel = 0
-Rail.ZIndex = 6
-Rail.Parent = MainFrame
-
-local RailDivider = Instance.new("Frame")
-RailDivider.Name = "RailDivider"
-RailDivider.Size = UDim2.new(0, 1, 1, 0)
-RailDivider.Position = UDim2.new(1, -1, 0, 0)
-RailDivider.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-RailDivider.BackgroundTransparency = 0.88
-RailDivider.BorderSizePixel = 0
-RailDivider.ZIndex = 7
-Rail.Parent = Rail
-
-local NavTitle = Instance.new("TextLabel")
-NavTitle.Name = "NavTitle"
-NavTitle.Size = UDim2.new(1, -24, 0, 18)
-NavTitle.Position = UDim2.fromOffset(14, 16)
-NavTitle.BackgroundTransparency = 1
-NavTitle.Text = "INDEX"
-NavTitle.TextColor3 = Color3.fromRGB(130, 130, 138)
-NavTitle.TextSize = 10
-NavTitle.Font = Enum.Font.GothamBold
-NavTitle.TextXAlignment = Enum.TextXAlignment.Left
-NavTitle.ZIndex = 7
-NavTitle.Parent = Rail
-
-local FooterInfo = Instance.new("TextLabel")
-FooterInfo.Name = "FooterInfo"
-FooterInfo.Size = UDim2.new(1, -24, 0, 42)
-FooterInfo.Position = UDim2.new(0, 12, 1, -54)
-FooterInfo.BackgroundTransparency = 1
-FooterInfo.Text = "BW EDITION v2\nTOGGLE: RIGHT SHIFT"
-FooterInfo.TextColor3 = Color3.fromRGB(145, 145, 152)
-FooterInfo.TextSize = 10
-FooterInfo.Font = Enum.Font.GothamMedium
-FooterInfo.TextXAlignment = Enum.TextXAlignment.Left
-FooterInfo.ZIndex = 7
-FooterInfo.Parent = Rail
-
--- Content Area
-local ContentArea = Instance.new("ScrollingFrame")
-ContentArea.Name = "ContentArea"
-ContentArea.Size = UDim2.new(1, -204, 1, -79)
-ContentArea.Position = UDim2.fromOffset(196, 71)
-ContentArea.BackgroundTransparency = 1
-ContentArea.ScrollBarThickness = 4
-ContentArea.ScrollBarImageColor3 = Color3.fromRGB(255, 255, 255)
-ContentArea.CanvasSize = UDim2.new(0, 0, 0, 0)
-ContentArea.AutomaticCanvasSize = Enum.AutomaticSize.Y
-ContentArea.ZIndex = 6
-ContentArea.Parent = MainFrame
-
-local ContentLayout = Instance.new("UIListLayout")
-ContentLayout.Padding = UDim.new(0, 10)
-ContentLayout.SortOrder = Enum.SortOrder.LayoutOrder
-ContentLayout.Parent = ContentArea
-
-local ContentPadding = Instance.new("UIPadding")
-ContentPadding.PaddingRight = UDim.new(0, 10)
-ContentPadding.PaddingBottom = UDim.new(0, 14)
-ContentPadding.Parent = ContentArea
-
-local StatusLabel = Instance.new("TextLabel")
-StatusLabel.Name = "StatusBar"
-StatusLabel.Size = UDim2.new(1, 0, 0, 34)
-StatusLabel.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
-StatusLabel.BackgroundTransparency = 0.1
-StatusLabel.BorderSizePixel = 0
-StatusLabel.Font = Enum.Font.GothamBold
-StatusLabel.TextSize = 12
-StatusLabel.TextColor3 = Color3.fromRGB(235, 235, 242)
-StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
-StatusLabel.Text = "  STATUS: READY | BURSTS: 0 | ROOT: SYNCING"
-StatusLabel.LayoutOrder = 0
-StatusLabel.ZIndex = 7
-StatusLabel.Parent = ContentArea
-
-local StatusCorner = Instance.new("UICorner")
-StatusCorner.CornerRadius = UDim.new(0, 8)
-StatusCorner.Parent = StatusLabel
-
--- Tab Navigation
-local currentPage = 1
-local navButtons = {}
-local pageFrames = {}
-
-local function setPage(pageNum)
-	currentPage = pageNum
-	for idx, pFrame in pairs(pageFrames) do
-		pFrame.Visible = (idx == pageNum)
-	end
-	for idx, nav in pairs(navButtons) do
-		local active = (idx == pageNum)
-		nav.BackgroundColor3 = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(28, 28, 34)
-		nav.TextColor3 = active and Color3.fromRGB(10, 10, 12) or Color3.fromRGB(235, 235, 242)
-		local ind = nav:FindFirstChild("ActiveIndicator")
-		if ind then
-			ind.Visible = active
-		end
-	end
-end
-
-local function makeNavTab(pageNum, labelText, yPos)
-	local btn = Instance.new("TextButton")
-	btn.Name = "Nav_" .. tostring(pageNum)
-	btn.Size = UDim2.new(1, -20, 0, 38)
-	btn.Position = UDim2.fromOffset(10, yPos)
-	btn.BorderSizePixel = 0
-	btn.Text = "   " .. labelText
-	btn.TextSize = 11
-	btn.Font = Enum.Font.GothamBold
-	btn.TextXAlignment = Enum.TextXAlignment.Left
-	btn.AutoButtonColor = false
-	btn.ZIndex = 7
-	btn.Parent = Rail
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 8)
-	corner.Parent = btn
-
-	local ind = Instance.new("Frame")
-	ind.Name = "ActiveIndicator"
-	ind.Size = UDim2.fromOffset(4, 16)
-	ind.Position = UDim2.fromOffset(8, 11)
-	ind.BackgroundColor3 = Color3.fromRGB(10, 10, 12)
-	ind.BorderSizePixel = 0
-	ind.ZIndex = 8
-	ind.Parent = btn
-
-	local indCorner = Instance.new("UICorner")
-	indCorner.CornerRadius = UDim.new(1, 0)
-	indCorner.Parent = ind
-
-	local pFrame = Instance.new("Frame")
-	pFrame.Name = "Page_" .. tostring(pageNum)
-	pFrame.Size = UDim2.new(1, 0, 0, 0)
-	pFrame.AutomaticSize = Enum.AutomaticSize.Y
-	pFrame.BackgroundTransparency = 1
-	pFrame.BorderSizePixel = 0
-	pFrame.LayoutOrder = pageNum
-	pFrame.ZIndex = 6
-	pFrame.Parent = ContentArea
-
-	local pLayout = Instance.new("UIListLayout")
-	pLayout.Padding = UDim.new(0, 10)
-	pLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	pLayout.Parent = pFrame
-
-	navButtons[pageNum] = btn
-	pageFrames[pageNum] = pFrame
-
-	btn.MouseButton1Click:Connect(function()
-		setPage(pageNum)
-	end)
-
-	return pFrame
-end
-
-local page1Frame = makeNavTab(1, "MAIN (6)", 40)
-local page2Frame = makeNavTab(2, "CHAIN & LOOP (5)", 86)
-local page3Frame = makeNavTab(3, "TELEPORTS (4)", 132)
-
-local function matchesSearchQuery(instanceObj, queryLower)
-	if queryLower == "" then
-		return true
-	end
-	if string.find(string.lower(instanceObj.Name), queryLower, 1, true) then
-		return true
-	end
-	if instanceObj:IsA("TextLabel") or instanceObj:IsA("TextButton") or instanceObj:IsA("TextBox") then
-		if string.find(string.lower(instanceObj.Text), queryLower, 1, true) then
-			return true
-		end
-	end
-	for _, desc in ipairs(instanceObj:GetDescendants()) do
-		if desc:IsA("TextLabel") or desc:IsA("TextButton") or desc:IsA("TextBox") then
-			if string.find(string.lower(desc.Text), queryLower, 1, true) then
-				return true
-			end
-		end
-	end
-	return false
-end
-
-local function filterContentElements()
-	local queryLower = string.lower((string.gsub(SearchBox.Text, "^%s*(.-)%s*$", "%1")))
-	StatusLabel.Visible = true
-	for pageNum, pFrame in pairs(pageFrames) do
-		if queryLower == "" then
-			pFrame.Visible = (pageNum == currentPage)
-			for _, child in ipairs(pFrame:GetChildren()) do
-				if child:IsA("GuiObject") then
-					child.Visible = true
-				end
-			end
-		else
-			local anyMatch = false
-			for _, child in ipairs(pFrame:GetChildren()) do
-				if child:IsA("GuiObject") then
-					local matched = matchesSearchQuery(child, queryLower)
-					child.Visible = matched
-					if matched then
-						anyMatch = true
-					end
-				end
-			end
-			pFrame.Visible = anyMatch
-		end
-	end
-end
-
-SearchBox.Focused:Connect(function()
-	TweenService:Create(SearchStroke, TweenInfo.new(0.15), { Transparency = 0.25 }):Play()
-end)
-
-SearchBox.FocusLost:Connect(function()
-	TweenService:Create(SearchStroke, TweenInfo.new(0.15), { Transparency = 0.72 }):Play()
-end)
-
-SearchBox:GetPropertyChangedSignal("Text"):Connect(filterContentElements)
-
-local orderCounter = 0
-local function makeHubButton(parentPage, text, accentColor, lightText)
-	orderCounter += 1
-	local button = Instance.new("TextButton")
-	button.Name = "Btn_" .. tostring(orderCounter)
-	button.Size = UDim2.new(1, 0, 0, 50)
-	button.BackgroundColor3 = accentColor or Color3.fromRGB(26, 26, 32)
-	button.BackgroundTransparency = 0.05
-	button.BorderSizePixel = 0
-	button.AutoButtonColor = false
-	button.Font = Enum.Font.GothamBold
-	button.TextSize = 14
-	button.TextColor3 = lightText and Color3.fromRGB(10, 10, 12) or Color3.fromRGB(255, 255, 255)
-	button.Text = text
-	button.LayoutOrder = orderCounter
-	button.ZIndex = 7
-	button.Parent = parentPage
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 10)
-	corner.Parent = button
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = Color3.fromRGB(255, 255, 255)
-	stroke.Transparency = 0.65
-	stroke.Thickness = 1
-	stroke.Parent = button
-
-	local scale = Instance.new("UIScale")
-	scale.Parent = button
-
+	local scale = make("UIScale", { Scale = 1 }, button)
 	local function grow(size)
-		TweenService:Create(scale, TweenInfo.new(0.15), { Scale = size }):Play()
+		TweenService:Create(scale, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = size }):Play()
 	end
 
-	button.MouseEnter:Connect(function() grow(1.02) end)
+	button.MouseEnter:Connect(function() grow(1.03) end)
 	button.MouseLeave:Connect(function() grow(1) end)
-	button.MouseButton1Down:Connect(function() grow(0.98) end)
+	button.MouseButton1Down:Connect(function() grow(0.97) end)
 	button.MouseButton1Up:Connect(function() grow(1) end)
-
 	return button
 end
 
-local blue = Color3.fromRGB(28, 56, 98)
-local green = Color3.fromRGB(26, 82, 56)
-local red = Color3.fromRGB(96, 26, 40)
-
--- Root & Touch Helpers
-local cachedRoot = nil
-local burstCount = 0
-local turboBurst = true
-
-local function refreshRoot()
-	local character = LocalPlayer.Character
-	cachedRoot = character and character:FindFirstChild("HumanoidRootPart")
-	return cachedRoot
-end
-
 local function getRoot()
-	if cachedRoot and cachedRoot.Parent then
-		return cachedRoot
-	end
-	return refreshRoot()
+	local character = localPlayer.Character
+	return character and character:FindFirstChild("HumanoidRootPart")
 end
 
-local function updateStatus(extra)
-	local rootOk = getRoot() ~= nil and "OK" or "WAIT"
-	local mode = turboBurst and "TURBO" or "STD"
-	local tail = extra and (" | " .. extra) or ""
-	StatusLabel.Text = string.format("  STATUS: %s | BURSTS: %d | ROOT: %s%s", mode, burstCount, rootOk, tail)
+local function safeChild(parent, index)
+	if not parent then
+		return nil
+	end
+	local ok, children = pcall(function()
+		return parent:GetChildren()
+	end)
+	if not ok or type(children) ~= "table" then
+		return nil
+	end
+	return children[index]
 end
 
-local function fireTouch(root, target)
-	if not root or not target then return end
-	local part = target:IsA("BasePart") and target or target:FindFirstChildWhichIsA("BasePart", true)
-	if not part then return end
-
-	if typeof(firetouchinterest) == "function" then
-		pcall(function()
-			firetouchinterest(root, part, 0)
-			firetouchinterest(root, part, 1)
-		end)
+local function touchTargets(targets, repeatCount)
+	local r = getRoot()
+	if not r or type(firetouchinterest) ~= "function" then
+		return
 	end
-
-	if typeof(firetouchtransmitter) == "function" then
-		pcall(function()
-			firetouchtransmitter(part, root, 0)
-			firetouchtransmitter(part, root, 1)
-		end)
-	end
-end
-
-local function fireDescendantsTouch(root, container)
-	if not root or not container then return end
-	fireTouch(root, container)
-	for _, desc in ipairs(container:GetDescendants()) do
-		if desc:IsA("BasePart") then
-			fireTouch(root, desc)
+	local reps = math.max(1, repeatCount or 1)
+	for _ = 1, reps do
+		for _, v in ipairs(targets) do
+			if v and v:IsA("BasePart") then
+				pcall(function()
+					firetouchinterest(r, v, 0)
+					firetouchinterest(r, v, 1)
+				end)
+			end
 		end
 	end
 end
 
-LocalPlayer.CharacterAdded:Connect(function(char)
-	task.spawn(function()
-		cachedRoot = char:WaitForChild("HumanoidRootPart", 10)
-		updateStatus("RESPAWNED")
-	end)
-end)
-refreshRoot()
+local runButton = makeButton("Touch all disappearing blocks", 48, theme.blue)
+local loopButton = makeButton("Start touch all disappearing blocks loop", 112, theme.green)
 
--- ================= PAGE 1: MAIN =================
-local DELAY = 0.1
+local DELAY = 0.1 -- seconds to wait between loop runs
+local PRESS_LOOP_DELAY = 0.25 -- seconds to wait between Loop press button runs
+local PRESS_BURST_COUNT = 12 -- burst touches per overpowered Press button activation
 local loop = nil
 
 local function runScript()
-	local r = getRoot()
-	if not r then return end
 	local trollPart1 = workspace:FindFirstChild("TrollPart1")
 	local trollStair = workspace:FindFirstChild("TrollStair")
-	local trollPart1Children = trollPart1 and trollPart1:GetChildren() or {}
-	local trollStairChildren = trollStair and trollStair:GetChildren() or {}
+	local namedPart = trollPart1 and trollPart1:FindFirstChild("\236\130\172\235\157\188\236\167\128\235\138\148 \237\140\140\237\138\184")
+	local stairPart = trollStair and trollStair:FindFirstChild("Part")
 
 	local targets = {
 		workspace:FindFirstChild("Gudock"),
-		trollPart1Children[47],
-		trollPart1 and trollPart1:FindFirstChild("\236\130\172\235\157\188\236\167\128\235\138\148 \237\140\140\237\138\184"),
-		trollPart1Children[24], trollPart1Children[2],
-		trollPart1Children[45], trollPart1Children[44], trollPart1Children[43], trollPart1Children[42],
-		trollPart1Children[41], trollPart1Children[40], trollPart1Children[39], trollPart1Children[38],
-		trollPart1Children[37], trollPart1Children[36], trollPart1Children[35], trollPart1Children[34],
-		trollPart1Children[33], trollPart1Children[32], trollPart1Children[31], trollPart1Children[30],
-		trollPart1Children[29], trollPart1Children[28], trollPart1Children[27], trollPart1Children[26],
-		trollPart1Children[25], trollPart1Children[46], trollPart1Children[23], trollPart1Children[22],
-		trollPart1Children[21], trollPart1Children[20], trollPart1Children[19], trollPart1Children[18],
-		trollPart1Children[17], trollPart1Children[16], trollPart1Children[15], trollPart1Children[14],
-		trollPart1Children[13], trollPart1Children[12], trollPart1Children[11], trollPart1Children[10],
-		trollPart1Children[9], trollPart1Children[8], trollPart1Children[7], trollPart1Children[6],
-		trollPart1Children[5], trollPart1Children[4], trollPart1Children[3],
-		trollStairChildren[55],
-		trollStair and trollStair:FindFirstChild("Part"),
-		trollStairChildren[28], trollStairChildren[2],
-		trollStairChildren[53], trollStairChildren[52], trollStairChildren[51], trollStairChildren[50],
-		trollStairChildren[49], trollStairChildren[48], trollStairChildren[47], trollStairChildren[46],
-		trollStairChildren[45], trollStairChildren[44], trollStairChildren[43], trollStairChildren[42],
-		trollStairChildren[41], trollStairChildren[40], trollStairChildren[39], trollStairChildren[38],
-		trollStairChildren[37], trollStairChildren[36], trollStairChildren[35], trollStairChildren[34],
-		trollStairChildren[33], trollStairChildren[32], trollStairChildren[31], trollStairChildren[30],
-		trollStairChildren[29], trollStairChildren[54],
-		trollStairChildren[27], trollStairChildren[26], trollStairChildren[25], trollStairChildren[24],
-		trollStairChildren[23], trollStairChildren[22], trollStairChildren[21], trollStairChildren[20],
-		trollStairChildren[19], trollStairChildren[18], trollStairChildren[17], trollStairChildren[16],
-		trollStairChildren[15], trollStairChildren[14], trollStairChildren[13], trollStairChildren[12],
-		trollStairChildren[11], trollStairChildren[10], trollStairChildren[9], trollStairChildren[8],
-		trollStairChildren[7], trollStairChildren[6], trollStairChildren[5], trollStairChildren[4],
-		trollStairChildren[3],
+		safeChild(trollPart1, 47),
+		namedPart,
+		safeChild(trollPart1, 24),
+		safeChild(trollPart1, 2),
+		safeChild(trollPart1, 45),
+		safeChild(trollPart1, 44),
+		safeChild(trollPart1, 43),
+		safeChild(trollPart1, 42),
+		safeChild(trollPart1, 41),
+		safeChild(trollPart1, 40),
+		safeChild(trollPart1, 39),
+		safeChild(trollPart1, 38),
+		safeChild(trollPart1, 37),
+		safeChild(trollPart1, 36),
+		safeChild(trollPart1, 35),
+		safeChild(trollPart1, 34),
+		safeChild(trollPart1, 33),
+		safeChild(trollPart1, 32),
+		safeChild(trollPart1, 31),
+		safeChild(trollPart1, 30),
+		safeChild(trollPart1, 29),
+		safeChild(trollPart1, 28),
+		safeChild(trollPart1, 27),
+		safeChild(trollPart1, 26),
+		safeChild(trollPart1, 25),
+		safeChild(trollPart1, 46),
+		safeChild(trollPart1, 23),
+		safeChild(trollPart1, 22),
+		safeChild(trollPart1, 21),
+		safeChild(trollPart1, 20),
+		safeChild(trollPart1, 19),
+		safeChild(trollPart1, 18),
+		safeChild(trollPart1, 17),
+		safeChild(trollPart1, 16),
+		safeChild(trollPart1, 15),
+		safeChild(trollPart1, 14),
+		safeChild(trollPart1, 13),
+		safeChild(trollPart1, 12),
+		safeChild(trollPart1, 11),
+		safeChild(trollPart1, 10),
+		safeChild(trollPart1, 9),
+		safeChild(trollPart1, 8),
+		safeChild(trollPart1, 7),
+		safeChild(trollPart1, 6),
+		safeChild(trollPart1, 5),
+		safeChild(trollPart1, 4),
+		safeChild(trollPart1, 3),
+		safeChild(trollStair, 55),
+		stairPart,
+		safeChild(trollStair, 28),
+		safeChild(trollStair, 2),
+		safeChild(trollStair, 53),
+		safeChild(trollStair, 52),
+		safeChild(trollStair, 51),
+		safeChild(trollStair, 50),
+		safeChild(trollStair, 49),
+		safeChild(trollStair, 48),
+		safeChild(trollStair, 47),
+		safeChild(trollStair, 46),
+		safeChild(trollStair, 45),
+		safeChild(trollStair, 44),
+		safeChild(trollStair, 43),
+		safeChild(trollStair, 42),
+		safeChild(trollStair, 41),
+		safeChild(trollStair, 40),
+		safeChild(trollStair, 39),
+		safeChild(trollStair, 38),
+		safeChild(trollStair, 37),
+		safeChild(trollStair, 36),
+		safeChild(trollStair, 35),
+		safeChild(trollStair, 34),
+		safeChild(trollStair, 33),
+		safeChild(trollStair, 32),
+		safeChild(trollStair, 31),
+		safeChild(trollStair, 30),
+		safeChild(trollStair, 29),
+		safeChild(trollStair, 54),
+		safeChild(trollStair, 27),
+		safeChild(trollStair, 26),
+		safeChild(trollStair, 25),
+		safeChild(trollStair, 24),
+		safeChild(trollStair, 23),
+		safeChild(trollStair, 22),
+		safeChild(trollStair, 21),
+		safeChild(trollStair, 20),
+		safeChild(trollStair, 19),
+		safeChild(trollStair, 18),
+		safeChild(trollStair, 17),
+		safeChild(trollStair, 16),
+		safeChild(trollStair, 15),
+		safeChild(trollStair, 14),
+		safeChild(trollStair, 13),
+		safeChild(trollStair, 12),
+		safeChild(trollStair, 11),
+		safeChild(trollStair, 10),
+		safeChild(trollStair, 9),
+		safeChild(trollStair, 8),
+		safeChild(trollStair, 7),
+		safeChild(trollStair, 6),
+		safeChild(trollStair, 5),
+		safeChild(trollStair, 4),
+		safeChild(trollStair, 3),
 	}
 
-	for _, v in ipairs(targets) do
-		fireTouch(r, v)
-	end
-	burstCount += 1
-	updateStatus("TOUCH ALL")
+	touchTargets(targets, 2)
 end
 
-local runButton = makeHubButton(page1Frame, "▶ Touch all disappearing blocks", blue, false)
 runButton.MouseButton1Click:Connect(runScript)
 
-local loopButton = makeHubButton(page1Frame, "Start touch all disappearing blocks loop", green, false)
 loopButton.MouseButton1Click:Connect(function()
 	if loop then
 		task.cancel(loop)
 		loop = nil
 		loopButton.Text = "Start touch all disappearing blocks loop"
-		loopButton.BackgroundColor3 = green
-		updateStatus("LOOP STOPPED")
+		loopButton.BackgroundColor3 = theme.green
 	else
-		loopButton.Text = "■ Stop loop"
-		loopButton.BackgroundColor3 = red
+		loopButton.Text = "Stop loop"
+		loopButton.BackgroundColor3 = theme.red
 		loop = task.spawn(function()
 			while true do
 				runScript()
@@ -696,162 +280,241 @@ loopButton.MouseButton1Click:Connect(function()
 	end
 end)
 
-local hopButton = makeHubButton(page1Frame, "🌐 Server hop", Color3.fromRGB(54, 40, 86), false)
+local hopButton = makeButton("Server hop", 176, theme.purple)
 local hopping = false
 hopButton.MouseButton1Click:Connect(function()
-	if hopping then return end
+	if hopping then
+		return
+	end
 	hopping = true
 	hopButton.Text = "Searching..."
-	updateStatus("HOP SEARCH")
+
+	local ok, result = pcall(function()
+		local url = "https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Desc&excludeFullGames=true&limit=100"
+		return HttpService:JSONDecode(game:HttpGet(url))
+	end)
 
 	local choices = {}
-	for _, sortOrder in ipairs({ "Desc", "Asc" }) do
-		local ok, result = pcall(function()
-			local url = "https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=" .. sortOrder .. "&excludeFullGames=true&limit=100"
-			return HttpService:JSONDecode(game:HttpGet(url))
-		end)
-		if ok and result and result.data then
-			for _, server in ipairs(result.data) do
-				if server.id ~= game.JobId and server.playing and server.playing < server.maxPlayers then
-					table.insert(choices, server.id)
-				end
+	local seenIds = {}
+	if ok and type(result) == "table" and type(result.data) == "table" then
+		for _, server in ipairs(result.data) do
+			if server.id and not seenIds[server.id] and server.id ~= game.JobId and server.playing and server.maxPlayers and server.playing < server.maxPlayers then
+				seenIds[server.id] = true
+				table.insert(choices, server.id)
 			end
 		end
-		if #choices > 0 then break end
 	end
 
 	if #choices > 0 then
 		hopButton.Text = "Hopping..."
-		updateStatus("HOPPING")
 		pcall(function()
-			TeleportService:TeleportToPlaceInstance(game.PlaceId, choices[math.random(#choices)], Players.LocalPlayer)
+			TeleportService:TeleportToPlaceInstance(game.PlaceId, choices[math.random(#choices)], localPlayer)
 		end)
 	else
 		hopButton.Text = "No server found"
-		updateStatus("NO SERVER")
 	end
 
 	task.wait(5)
-	hopButton.Text = "🌐 Server hop"
+	hopButton.Text = "Server hop"
 	hopping = false
 end)
 
-local plainOn = false
-local plainConnected = false
-local plainLoop = nil
-
-local function plainScript()
-	if plainConnected then return end
-	local trollPart1 = workspace:FindFirstChild("TrollPart1")
-	local part = trollPart1 and trollPart1:GetChildren()[3]
-	if not part or not part:IsA("BasePart") then return end
-	plainConnected = true
-	part.Touched:Connect(function(hit)
-		if not plainOn then return end
-		if hit.Parent and hit.Parent:FindFirstChild("Humanoid") then
-			local r = getRoot()
-			local p = workspace:FindFirstChild("Gudock")
-			fireDescendantsTouch(r, p)
-		end
+local myButton = makeButton("FLY GUIV3", 240, theme.amber)
+myButton.MouseButton1Click:Connect(function()
+	pcall(function()
+		loadstring(game:HttpGet("https://raw.githubusercontent.com/XNEOFF/FlyGuiV3/main/FlyGuiV3.txt"))()
 	end)
-end
+end)
 
-local plainButton = makeHubButton(page1Frame, "Automatic press button: OFF", red, false)
-local function offScript() end
+local myButton2 = makeButton("INFINITE YIELD", 304, theme.cyan)
+myButton2.MouseButton1Click:Connect(function()
+	pcall(function()
+		loadstring(game:HttpGet("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"))()
+	end)
+end)
 
-plainButton.MouseButton1Click:Connect(function()
-	plainOn = not plainOn
-	plainButton.Text = plainOn and "Automatic press button: ON" or "Automatic press button: OFF"
-	plainButton.BackgroundColor3 = plainOn and green or red
-	updateStatus(plainOn and "AUTO PRESS ON" or "AUTO PRESS OFF")
-	if plainOn then
-		plainLoop = task.spawn(function()
-			while true do
-				plainScript()
-				task.wait(1)
-			end
-		end)
-	else
-		if plainLoop then
-			task.cancel(plainLoop)
-			plainLoop = nil
+local minButton = make("TextButton", {
+	Size = UDim2.fromOffset(34, 34),
+	Position = UDim2.new(1, 12, 0, 6),
+	BackgroundColor3 = theme.surface,
+	BorderSizePixel = 0,
+	Font = Enum.Font.GothamBold,
+	TextSize = 18,
+	TextColor3 = theme.text,
+	Text = "—",
+}, frame)
+corner(minButton, 8)
+
+local leftArrow = make("TextButton", {
+	Size = UDim2.fromOffset(34, 34),
+	Position = UDim2.new(0, -46, 0, 46),
+	BackgroundColor3 = theme.surface,
+	BorderSizePixel = 0,
+	Font = Enum.Font.GothamBold,
+	TextSize = 18,
+	TextColor3 = theme.text,
+	Text = "<",
+}, frame)
+corner(leftArrow, 8)
+
+local rightArrow = make("TextButton", {
+	Size = UDim2.fromOffset(34, 34),
+	Position = UDim2.new(1, 12, 0, 46),
+	BackgroundColor3 = theme.surface,
+	BorderSizePixel = 0,
+	Font = Enum.Font.GothamBold,
+	TextSize = 18,
+	TextColor3 = theme.text,
+	Text = ">",
+}, frame)
+corner(rightArrow, 8)
+
+local pageLabel = make("TextLabel", {
+	Size = UDim2.fromOffset(50, 30),
+	Position = UDim2.new(1, 4, 0, 86),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.GothamMedium,
+	TextSize = 14,
+	TextColor3 = theme.mutedText,
+}, frame)
+
+local page1 = { runButton, loopButton, hopButton, myButton, myButton2 }
+local page2 = {}
+local page3 = {}
+local currentPage = 1
+local minimized = false
+
+local fullSize = frame.Size
+local smallSize = UDim2.fromOffset(fullSize.X.Offset, 46)
+local shift = math.floor((fullSize.Y.Offset - 46) / 2)
+
+local function showPage()
+	local pages = { page1, page2, page3 }
+	for pageIndex, list in ipairs(pages) do
+		local visible = (not minimized) and (currentPage == pageIndex)
+		for _, button in ipairs(list) do
+			button.Visible = visible
 		end
-		offScript()
 	end
-end)
-
-local discordButton = makeHubButton(page1Frame, "📋 Copy Discord Invite (QxRKp9wNeE)", Color3.fromRGB(36, 36, 46), false)
-discordButton.MouseButton1Click:Connect(function()
-	if typeof(setclipboard) == "function" then
-		pcall(setclipboard, "https://discord.gg/QxRKp9wNeE")
-		discordButton.Text = "✅ Copied Discord Invite"
-		task.delay(2, function()
-			if discordButton and discordButton.Parent then
-				discordButton.Text = "📋 Copy Discord Invite (QxRKp9wNeE)"
-			end
-		end)
-	end
-end)
-
--- ================= PAGE 2: CHAIN & LOOP =================
-local function allBlocksScript()
-	local r = getRoot()
-	if not r then return end
-	local folder = workspace:FindFirstChild("TrollPart1")
-	local children = folder and folder:GetChildren() or {}
-	for _, v in ipairs({
-		children[24], children[25], children[23], children[22], children[21],
-		children[20], children[19], children[18], children[17], children[16],
-		children[15], children[14], children[13], children[12], children[11],
-		children[10], children[9], children[8], children[7], children[6],
-		children[5], children[4], children[28], children[26], children[27],
-	}) do
-		fireTouch(r, v)
-	end
-	burstCount += 1
-	updateStatus("CHAIN BURST")
+	leftArrow.Visible = not minimized
+	rightArrow.Visible = not minimized
+	pageLabel.Text = currentPage .. "/3"
+	pageLabel.Visible = not minimized
 end
 
-local allButton = makeHubButton(page2Frame, "Chain reaction: OFF", red, false)
+minButton.MouseButton1Click:Connect(function()
+	minimized = not minimized
+	if minimized then
+		frame.Size = smallSize
+		frame.Position -= UDim2.fromOffset(0, shift)
+		minButton.Text = "+"
+	else
+		frame.Size = fullSize
+		frame.Position += UDim2.fromOffset(0, shift)
+		minButton.Text = "—"
+	end
+	showPage()
+end)
+
+leftArrow.MouseButton1Click:Connect(function()
+	currentPage = math.max(1, currentPage - 1)
+	showPage()
+end)
+
+rightArrow.MouseButton1Click:Connect(function()
+	currentPage = math.min(3, currentPage + 1)
+	showPage()
+end)
+
+local function allBlocksScript()
+	local trollPart1 = workspace:FindFirstChild("TrollPart1")
+	local targets = {
+		safeChild(trollPart1, 24),
+		safeChild(trollPart1, 25),
+		safeChild(trollPart1, 23),
+		safeChild(trollPart1, 22),
+		safeChild(trollPart1, 21),
+		safeChild(trollPart1, 20),
+		safeChild(trollPart1, 19),
+		safeChild(trollPart1, 18),
+		safeChild(trollPart1, 17),
+		safeChild(trollPart1, 16),
+		safeChild(trollPart1, 15),
+		safeChild(trollPart1, 14),
+		safeChild(trollPart1, 13),
+		safeChild(trollPart1, 12),
+		safeChild(trollPart1, 11),
+		safeChild(trollPart1, 10),
+		safeChild(trollPart1, 9),
+		safeChild(trollPart1, 8),
+		safeChild(trollPart1, 7),
+		safeChild(trollPart1, 6),
+		safeChild(trollPart1, 5),
+		safeChild(trollPart1, 4),
+		safeChild(trollPart1, 28),
+		safeChild(trollPart1, 26),
+		safeChild(trollPart1, 27),
+	}
+	touchTargets(targets, 2)
+end
+
+local allButton = makeButton("Chain reaction: OFF", 48, theme.red)
+table.insert(page2, allButton)
+
 local allOn = false
 local allBusy = false
 allButton.MouseButton1Click:Connect(function()
 	allOn = not allOn
 	allButton.Text = allOn and "Chain reaction: ON" or "Chain reaction: OFF"
-	allButton.BackgroundColor3 = allOn and green or red
-	updateStatus(allOn and "CHAIN ON" or "CHAIN OFF")
+	allButton.BackgroundColor3 = allOn and theme.green or theme.red
 end)
 
 local function onAllTouched(hit)
+	if not hit or not hit.Parent then
+		return
+	end
 	local toucher = Players:GetPlayerFromCharacter(hit.Parent)
-	if not allOn or allBusy or not toucher then return end
+	if not allOn or allBusy or not toucher then
+		return
+	end
 	allBusy = true
 	print("All blocks trigger fired")
 	task.spawn(allBlocksScript)
-	task.wait(2.5)
+	task.wait(3) -- cooldown
 	allBusy = false
 end
 
 task.spawn(function()
-	local folder = workspace:WaitForChild("TrollPart1", 15)
-	if not folder then return end
+	local folder = workspace:WaitForChild("TrollPart1", 10)
+	if not folder then
+		return
+	end
+
 	local waited = 0
 	while #folder:GetChildren() < 25 and waited < 10 do
 		waited += task.wait(0.5)
 	end
+
 	local children = folder:GetChildren()
 	local count = 0
 	local seen = {}
 
 	local function watch(item)
 		local skip = children[2]
-		if skip and (item == skip or item:IsDescendantOf(skip)) then return end
+		if skip and (item == skip or item:IsDescendantOf(skip)) then
+			return
+		end
 		local named = folder:FindFirstChild("\236\130\172\235\157\188\236\167\128\235\138\148 \237\140\140\237\138\184")
-		if named and (item == named or item:IsDescendantOf(named)) then return end
+		if named and (item == named or item:IsDescendantOf(named)) then
+			return
+		end
 		if item:IsA("BasePart") and not seen[item] then
 			seen[item] = true
 			count += 1
 			item.Touched:Connect(function(hit)
+				if not hit or not hit.Parent then
+					return
+				end
 				local who = Players:GetPlayerFromCharacter(hit.Parent)
 				if who and allOn and not allBusy then
 					local block = item
@@ -866,203 +529,149 @@ task.spawn(function()
 	end
 
 	local function watchBlock(block)
-		if not block then return end
+		if not block then
+			return
+		end
 		watch(block)
 		for _, part in ipairs(block:GetDescendants()) do
 			watch(part)
 		end
 	end
 
-	local numbers = {4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25}
+	local numbers = { 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25 }
 	for _, i in ipairs(numbers) do
 		watchBlock(children[i])
 	end
 	print("All blocks watching", count, "parts")
 end)
 
-local function newScript()
-	local r = getRoot()
-	local p = workspace:FindFirstChild("Gudock")
-	fireDescendantsTouch(r, p)
-	burstCount += 1
-	updateStatus("PRESS")
-end
-
-local newButton = makeHubButton(page2Frame, "Press button", blue, false)
-newButton.MouseButton1Click:Connect(newScript)
-
-local function page2NewScript()
-	local r = getRoot()
-	if not r then return end
-
-	local gudock = workspace:FindFirstChild("Gudock")
-	fireDescendantsTouch(r, gudock)
-
-	if turboBurst then
-		local trollPart1 = workspace:FindFirstChild("TrollPart1")
-		if trollPart1 then
-			for _, child in ipairs(trollPart1:GetChildren()) do
-				fireTouch(r, child)
-			end
+local function collectGudockTargets()
+	local targets = {}
+	local mainGudock = workspace:FindFirstChild("Gudock")
+	if mainGudock then
+		if mainGudock:IsA("BasePart") then
+			table.insert(targets, mainGudock)
 		end
-		local trollStair = workspace:FindFirstChild("TrollStair")
-		if trollStair then
-			for _, child in ipairs(trollStair:GetChildren()) do
-				fireTouch(r, child)
+		for _, desc in ipairs(mainGudock:GetDescendants()) do
+			if desc:IsA("BasePart") then
+				table.insert(targets, desc)
+			elseif desc:IsA("ProximityPrompt") and type(fireproximityprompt) == "function" then
+				pcall(fireproximityprompt, desc)
+			elseif desc:IsA("ClickDetector") and type(fireclickdetector) == "function" then
+				pcall(fireclickdetector, desc)
 			end
 		end
 	end
 
-	burstCount += 1
-	updateStatus("OVERDRIVE LOOP")
+	for _, obj in ipairs(workspace:GetChildren()) do
+		if obj ~= mainGudock and string.find(string.lower(obj.Name), "gudock", 1, true) then
+			if obj:IsA("BasePart") then
+				table.insert(targets, obj)
+			end
+			for _, desc in ipairs(obj:GetDescendants()) do
+				if desc:IsA("BasePart") then
+					table.insert(targets, desc)
+				end
+			end
+		end
+	end
+
+	return targets
 end
 
-local page2NewButton = makeHubButton(page2Frame, "Loop press button (ALL-POWERFUL)", Color3.fromRGB(235, 235, 240), true)
-local page2Loop = nil
-page2NewButton.MouseButton1Click:Connect(function()
-	if page2Loop then
-		task.cancel(page2Loop)
-		page2Loop = nil
-		page2NewButton.Text = "Loop press button (ALL-POWERFUL)"
-		updateStatus("LOOP STOPPED")
-	else
-		page2NewButton.Text = "Stop loop (OVERDRIVE)"
-		page2Loop = task.spawn(function()
-			while true do
-				page2NewScript()
-				if turboBurst then
-					RunService.Heartbeat:Wait()
-				else
-					task.wait()
-				end
+local pressingBurst = false
+local function newScript()
+	if pressingBurst then
+		return
+	end
+	pressingBurst = true
+	local targets = collectGudockTargets()
+	touchTargets(targets, PRESS_BURST_COUNT)
+	pressingBurst = false
+end
+
+local newButton = makeButton("Press button (OVERPOWERED)", 112, theme.blue)
+newButton.MouseButton1Click:Connect(newScript)
+table.insert(page2, newButton)
+
+local function teleportRoot(cframe)
+	local r = getRoot()
+	if r then
+		r.CFrame = cframe
+	end
+end
+
+local page3Button = makeButton("Teleport to troll part (green)", 48, theme.green)
+page3Button.MouseButton1Click:Connect(function()
+	teleportRoot(CFrame.new(-72, 147, -73))
+end)
+table.insert(page3, page3Button)
+
+local page3Button2 = makeButton("Teleport to troll part (blue)", 112, theme.blue)
+page3Button2.MouseButton1Click:Connect(function()
+	teleportRoot(CFrame.new(-73, 248, -1))
+end)
+table.insert(page3, page3Button2)
+
+local page3Button3 = makeButton("Teleport to end", 176, theme.light, theme.bg)
+page3Button3.MouseButton1Click:Connect(function()
+	teleportRoot(CFrame.new(283, 347, -33))
+end)
+table.insert(page3, page3Button3)
+
+local page3Button4 = makeButton("Teleport to spawn", 240, theme.gold, theme.bg)
+page3Button4.MouseButton1Click:Connect(function()
+	teleportRoot(CFrame.new(-5, 3, -5))
+end)
+table.insert(page3, page3Button4)
+
+-- Bind once and gate with plainOn instead of stacking Touched connections inside a loop
+local plainOn = false
+local plainButton = makeButton("Automatic press button: OFF", 368, theme.red)
+table.insert(page1, plainButton)
+
+task.spawn(function()
+	local folder = workspace:WaitForChild("TrollPart1", 10)
+	local part = safeChild(folder, 3)
+	if part and part:IsA("BasePart") then
+		part.Touched:Connect(function(hit)
+			if not plainOn or not hit or not hit.Parent then
+				return
+			end
+			if hit.Parent:FindFirstChild("Humanoid") then
+				touchTargets(collectGudockTargets(), 4)
 			end
 		end)
 	end
 end)
 
-local turboButton = makeHubButton(page2Frame, "Turbo Burst Mode: ON", green, false)
-turboButton.MouseButton1Click:Connect(function()
-	turboBurst = not turboBurst
-	turboButton.Text = turboBurst and "Turbo Burst Mode: ON" or "Turbo Burst Mode: OFF"
-	turboButton.BackgroundColor3 = turboBurst and green or Color3.fromRGB(45, 45, 55)
-	updateStatus(turboBurst and "TURBO ON" or "STD ON")
+plainButton.MouseButton1Click:Connect(function()
+	plainOn = not plainOn
+	plainButton.Text = plainOn and "Automatic press button: ON" or "Automatic press button: OFF"
+	plainButton.BackgroundColor3 = plainOn and theme.green or theme.red
 end)
 
--- ================= PAGE 3: TELEPORTS =================
-local function safeTeleport(cf, label)
-	local r = getRoot()
-	if not r then return end
-	r.AssemblyLinearVelocity = Vector3.zero
-	r.AssemblyAngularVelocity = Vector3.zero
-	r.CFrame = cf
-	updateStatus("TP: " .. label)
+local function page2NewScript()
+	touchTargets(collectGudockTargets(), 3)
 end
 
-local page3Button = makeHubButton(page3Frame, "Teleport to troll part (green)", green, false)
-page3Button.MouseButton1Click:Connect(function() safeTeleport(CFrame.new(-72, 147, -73), "GREEN") end)
-
-local page3Button2 = makeHubButton(page3Frame, "Teleport to troll part (blue)", blue, false)
-page3Button2.MouseButton1Click:Connect(function() safeTeleport(CFrame.new(-73, 248, -1), "BLUE") end)
-
-local page3Button3 = makeHubButton(page3Frame, "Teleport to end", Color3.fromRGB(255, 255, 255), true)
-page3Button3.MouseButton1Click:Connect(function() safeTeleport(CFrame.new(283, 347, -33), "END") end)
-
-local page3Button4 = makeHubButton(page3Frame, "Teleport to spawn", Color3.fromRGB(220, 215, 200), true)
-page3Button4.MouseButton1Click:Connect(function() safeTeleport(CFrame.new(-5, 3, -5), "SPAWN") end)
-
-setPage(1)
-
-local function makeDraggable(targetFrame, onTap)
-	local dragging = false
-	local activeInput = nil
-	local dragStart = nil
-	local startPos = nil
-	local movedDistance = 0
-	local TAP_THRESHOLD = 6
-
-	targetFrame.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-			if not dragging then
-				dragging = true
-				activeInput = input
-				dragStart = input.Position
-				startPos = targetFrame.Position
-				movedDistance = 0
+local page2NewButton = makeButton("Loop press button", 176, theme.gold, theme.bg)
+local page2Loop = nil
+page2NewButton.MouseButton1Click:Connect(function()
+	if page2Loop then
+		task.cancel(page2Loop)
+		page2Loop = nil
+		page2NewButton.Text = "Loop press button"
+	else
+		page2NewButton.Text = "Stop loop"
+		page2Loop = task.spawn(function()
+			while true do
+				page2NewScript()
+				task.wait(PRESS_LOOP_DELAY)
 			end
-		end
-	end)
-
-	targetFrame.InputChanged:Connect(function(input)
-		if dragging and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
-			activeInput = input
-		end
-	end)
-
-	UserInputService.InputChanged:Connect(function(input)
-		if dragging and input == activeInput and dragStart and startPos then
-			local delta = input.Position - dragStart
-			movedDistance = math.max(movedDistance, delta.Magnitude)
-			targetFrame.Position = UDim2.new(
-				startPos.X.Scale,
-				startPos.X.Offset + delta.X,
-				startPos.Y.Scale,
-				startPos.Y.Offset + delta.Y
-			)
-		end
-	end)
-
-	UserInputService.InputEnded:Connect(function(input)
-		if dragging and input == activeInput then
-			local wasTap = movedDistance <= TAP_THRESHOLD
-			dragging = false
-			activeInput = nil
-			if wasTap and typeof(onTap) == "function" then
-				onTap()
-			end
-		end
-	end)
-end
-
-local FloatingToggle = Instance.new("ImageButton")
-FloatingToggle.Name = "FloatingToggle"
-FloatingToggle.Size = UDim2.fromOffset(54, 54)
-FloatingToggle.Position = UDim2.new(0, 20, 0.5, -27)
-FloatingToggle.BackgroundColor3 = Color3.fromRGB(14, 14, 17)
-FloatingToggle.BorderSizePixel = 0
-FloatingToggle.Image = ResolvedBrandLogo
-FloatingToggle.ScaleType = Enum.ScaleType.Crop
-FloatingToggle.AutoButtonColor = false
-FloatingToggle.Active = true
-FloatingToggle.ZIndex = 20
-FloatingToggle.Parent = ScreenGui
-
-local ToggleCorner = Instance.new("UICorner")
-ToggleCorner.CornerRadius = UDim.new(0, 14)
-ToggleCorner.Parent = FloatingToggle
-
-local ToggleStroke = Instance.new("UIStroke")
-ToggleStroke.Color = Color3.fromRGB(255, 255, 255)
-ToggleStroke.Transparency = 0.2
-ToggleStroke.Thickness = 1.5
-ToggleStroke.Parent = FloatingToggle
-
-local function setHubVisible(state)
-	MainFrame.Visible = state
-	local targetTransp = state and 0.2 or 0.75
-	TweenService:Create(ToggleStroke, TweenInfo.new(0.18), { Transparency = targetTransp }):Play()
-end
-
-CloseButton.MouseButton1Click:Connect(function()
-	setHubVisible(false)
-end)
-
-makeDraggable(MainFrame, nil)
-makeDraggable(FloatingToggle, function()
-	setHubVisible(not MainFrame.Visible)
-end)
-
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-	if not gameProcessed and input.KeyCode == Enum.KeyCode.RightShift then
-		setHubVisible(not MainFrame.Visible)
+		end)
 	end
 end)
+table.insert(page2, page2NewButton)
+
+showPage()
