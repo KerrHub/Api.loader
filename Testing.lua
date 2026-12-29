@@ -8,6 +8,8 @@ local Players = game:GetService("Players")
 local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui")
 
+local DISCORD_INVITE = "https://discord.gg/QxRKp9wNeE"
+
 local gui = Instance.new("ScreenGui")
 gui.Name = "KerrHubGui"
 gui.ResetOnSpawn = false
@@ -60,14 +62,56 @@ make("UIStroke", {
 }, frame)
 
 local title = make("TextLabel", {
-	Size = UDim2.new(1, -24, 0, 45),
-	Position = UDim2.fromOffset(12, 0),
+	Size = UDim2.new(1, -116, 0, 45),
+	Position = UDim2.fromOffset(14, 0),
 	BackgroundTransparency = 1,
 	Font = Enum.Font.GothamBold,
 	TextSize = 18,
+	TextXAlignment = Enum.TextXAlignment.Left,
 	TextColor3 = theme.text,
-	Text = "KERR HUB",
+	Text = "KERR HUB x EVEIL",
 }, frame)
+
+local discordButton = make("TextButton", {
+	Size = UDim2.fromOffset(82, 28),
+	AnchorPoint = Vector2.new(1, 0.5),
+	Position = UDim2.new(1, -12, 0, 22.5),
+	BackgroundColor3 = theme.surface,
+	AutoButtonColor = false,
+	BorderSizePixel = 0,
+	Font = Enum.Font.GothamMedium,
+	TextSize = 12,
+	TextColor3 = theme.text,
+	Text = "Discord",
+}, frame)
+corner(discordButton, 8)
+make("UIStroke", {
+	Thickness = 1,
+	Color = theme.border,
+	Transparency = 0.45,
+}, discordButton)
+
+local copyingDiscord = false
+discordButton.MouseButton1Click:Connect(function()
+	if copyingDiscord then
+		return
+	end
+	copyingDiscord = true
+
+	local copied = false
+	if type(setclipboard) == "function" then
+		copied = pcall(setclipboard, DISCORD_INVITE)
+	elseif type(toclipboard) == "function" then
+		copied = pcall(toclipboard, DISCORD_INVITE)
+	end
+
+	discordButton.Text = copied and "Copied!" or "No clip"
+	discordButton.BackgroundColor3 = copied and theme.green or theme.red
+	task.wait(1.5)
+	discordButton.Text = "Discord"
+	discordButton.BackgroundColor3 = theme.surface
+	copyingDiscord = false
+end)
 
 local function makeButton(text, y, color, textColor)
 	local button = make("TextButton", {
@@ -119,20 +163,32 @@ local function safeChild(parent, index)
 	return children[index]
 end
 
-local function touchTargets(targets, repeatCount)
+local function touchTargets(targets, repeatCount, interDelay)
 	local r = getRoot()
 	if not r or type(firetouchinterest) ~= "function" then
 		return
 	end
 	local reps = math.max(1, repeatCount or 1)
-	for _ = 1, reps do
-		for _, v in ipairs(targets) do
-			if v and v:IsA("BasePart") then
+	local seenParts = {}
+	local cleanTargets = {}
+	for _, v in ipairs(targets) do
+		if v and v:IsA("BasePart") and not seenParts[v] then
+			seenParts[v] = true
+			table.insert(cleanTargets, v)
+		end
+	end
+
+	for wave = 1, reps do
+		for _, v in ipairs(cleanTargets) do
+			if v and v.Parent then
 				pcall(function()
 					firetouchinterest(r, v, 0)
 					firetouchinterest(r, v, 1)
 				end)
 			end
+		end
+		if interDelay and interDelay > 0 and wave < reps then
+			task.wait(interDelay)
 		end
 	end
 end
@@ -142,7 +198,9 @@ local loopButton = makeButton("Start touch all disappearing blocks loop", 112, t
 
 local DELAY = 0.1 -- seconds to wait between loop runs
 local PRESS_LOOP_DELAY = 0.25 -- seconds to wait between Loop press button runs
-local PRESS_BURST_COUNT = 12 -- burst touches per overpowered Press button activation
+local PRESS_BURST_COUNT = 24 -- ultra power burst waves per Press button activation
+local PRESS_INTER_BURST_DELAY = 0.015 -- brief pause between burst waves to avoid executor drop
+local PRESS_TELEPORT_ON_BURST = false -- set true only if Gudock requires physical proximity
 local loop = nil
 
 local function runScript()
@@ -257,7 +315,7 @@ local function runScript()
 		safeChild(trollStair, 3),
 	}
 
-	touchTargets(targets, 2)
+	touchTargets(targets, 3, 0.01)
 end
 
 runButton.MouseButton1Click:Connect(runScript)
@@ -319,20 +377,6 @@ hopButton.MouseButton1Click:Connect(function()
 	hopping = false
 end)
 
-local myButton = makeButton("FLY GUIV3", 240, theme.amber)
-myButton.MouseButton1Click:Connect(function()
-	pcall(function()
-		loadstring(game:HttpGet("https://raw.githubusercontent.com/XNEOFF/FlyGuiV3/main/FlyGuiV3.txt"))()
-	end)
-end)
-
-local myButton2 = makeButton("INFINITE YIELD", 304, theme.cyan)
-myButton2.MouseButton1Click:Connect(function()
-	pcall(function()
-		loadstring(game:HttpGet("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"))()
-	end)
-end)
-
 local minButton = make("TextButton", {
 	Size = UDim2.fromOffset(34, 34),
 	Position = UDim2.new(1, 12, 0, 6),
@@ -378,7 +422,7 @@ local pageLabel = make("TextLabel", {
 	TextColor3 = theme.mutedText,
 }, frame)
 
-local page1 = { runButton, loopButton, hopButton, myButton, myButton2 }
+local page1 = { runButton, loopButton, hopButton }
 local page2 = {}
 local page3 = {}
 local currentPage = 1
@@ -400,6 +444,7 @@ local function showPage()
 	rightArrow.Visible = not minimized
 	pageLabel.Text = currentPage .. "/3"
 	pageLabel.Visible = not minimized
+	discordButton.Position = minimized and UDim2.new(1, -12, 0.5, 0) or UDim2.new(1, -12, 0, 22.5)
 end
 
 minButton.MouseButton1Click:Connect(function()
@@ -455,7 +500,7 @@ local function allBlocksScript()
 		safeChild(trollPart1, 26),
 		safeChild(trollPart1, 27),
 	}
-	touchTargets(targets, 2)
+	touchTargets(targets, 3, 0.01)
 end
 
 local allButton = makeButton("Chain reaction: OFF", 48, theme.red)
@@ -545,32 +590,55 @@ task.spawn(function()
 	print("All blocks watching", count, "parts")
 end)
 
+local function triggerInteractions(rootObj)
+	if not rootObj then
+		return
+	end
+	for _, desc in ipairs(rootObj:GetDescendants()) do
+		if desc:IsA("ProximityPrompt") and type(fireproximityprompt) == "function" then
+			pcall(fireproximityprompt, desc)
+		elseif desc:IsA("ClickDetector") and type(fireclickdetector) == "function" then
+			pcall(fireclickdetector, desc)
+		end
+	end
+end
+
 local function collectGudockTargets()
 	local targets = {}
+	local keywords = { "gudock", "button", "press", "trigger" }
+
 	local mainGudock = workspace:FindFirstChild("Gudock")
 	if mainGudock then
 		if mainGudock:IsA("BasePart") then
 			table.insert(targets, mainGudock)
 		end
+		triggerInteractions(mainGudock)
 		for _, desc in ipairs(mainGudock:GetDescendants()) do
 			if desc:IsA("BasePart") then
 				table.insert(targets, desc)
-			elseif desc:IsA("ProximityPrompt") and type(fireproximityprompt) == "function" then
-				pcall(fireproximityprompt, desc)
-			elseif desc:IsA("ClickDetector") and type(fireclickdetector) == "function" then
-				pcall(fireclickdetector, desc)
 			end
 		end
 	end
 
 	for _, obj in ipairs(workspace:GetChildren()) do
-		if obj ~= mainGudock and string.find(string.lower(obj.Name), "gudock", 1, true) then
-			if obj:IsA("BasePart") then
-				table.insert(targets, obj)
+		if obj ~= mainGudock then
+			local lowerName = string.lower(obj.Name)
+			local matched = false
+			for _, kw in ipairs(keywords) do
+				if string.find(lowerName, kw, 1, true) then
+					matched = true
+					break
+				end
 			end
-			for _, desc in ipairs(obj:GetDescendants()) do
-				if desc:IsA("BasePart") then
-					table.insert(targets, desc)
+			if matched then
+				if obj:IsA("BasePart") then
+					table.insert(targets, obj)
+				end
+				triggerInteractions(obj)
+				for _, desc in ipairs(obj:GetDescendants()) do
+					if desc:IsA("BasePart") then
+						table.insert(targets, desc)
+					end
 				end
 			end
 		end
@@ -579,27 +647,46 @@ local function collectGudockTargets()
 	return targets
 end
 
-local pressingBurst = false
-local function newScript()
-	if pressingBurst then
-		return
-	end
-	pressingBurst = true
-	local targets = collectGudockTargets()
-	touchTargets(targets, PRESS_BURST_COUNT)
-	pressingBurst = false
-end
-
-local newButton = makeButton("Press button (OVERPOWERED)", 112, theme.blue)
-newButton.MouseButton1Click:Connect(newScript)
-table.insert(page2, newButton)
-
 local function teleportRoot(cframe)
 	local r = getRoot()
 	if r then
 		r.CFrame = cframe
 	end
 end
+
+local pressingBurst = false
+local function newScript()
+	if pressingBurst then
+		return
+	end
+	pressingBurst = true
+
+	local root = getRoot()
+	local previousCFrame = root and root.CFrame
+	local mainGudock = workspace:FindFirstChild("Gudock")
+	local targets = collectGudockTargets()
+
+	if PRESS_TELEPORT_ON_BURST and mainGudock and root then
+		local targetCFrame = mainGudock:IsA("BasePart") and mainGudock.CFrame
+			or (mainGudock:FindFirstChildWhichIsA("BasePart", true) and mainGudock:FindFirstChildWhichIsA("BasePart", true).CFrame)
+		if targetCFrame then
+			root.CFrame = targetCFrame + Vector3.new(0, 3, 0)
+		end
+	end
+
+	touchTargets(targets, PRESS_BURST_COUNT, PRESS_INTER_BURST_DELAY)
+
+	if PRESS_TELEPORT_ON_BURST and previousCFrame and root then
+		task.wait(0.05)
+		root.CFrame = previousCFrame
+	end
+
+	pressingBurst = false
+end
+
+local newButton = makeButton("Press button (ULTRA)", 112, theme.blue)
+newButton.MouseButton1Click:Connect(newScript)
+table.insert(page2, newButton)
 
 local page3Button = makeButton("Teleport to troll part (green)", 48, theme.green)
 page3Button.MouseButton1Click:Connect(function()
@@ -627,7 +714,7 @@ table.insert(page3, page3Button4)
 
 -- Bind once and gate with plainOn instead of stacking Touched connections inside a loop
 local plainOn = false
-local plainButton = makeButton("Automatic press button: OFF", 368, theme.red)
+local plainButton = makeButton("Automatic press button: OFF", 240, theme.red)
 table.insert(page1, plainButton)
 
 task.spawn(function()
@@ -639,7 +726,7 @@ task.spawn(function()
 				return
 			end
 			if hit.Parent:FindFirstChild("Humanoid") then
-				touchTargets(collectGudockTargets(), 4)
+				touchTargets(collectGudockTargets(), 8, 0.01)
 			end
 		end)
 	end
@@ -652,7 +739,7 @@ plainButton.MouseButton1Click:Connect(function()
 end)
 
 local function page2NewScript()
-	touchTargets(collectGudockTargets(), 3)
+	touchTargets(collectGudockTargets(), 6, 0.01)
 end
 
 local page2NewButton = makeButton("Loop press button", 176, theme.gold, theme.bg)
