@@ -1,4 +1,4 @@
--- LocalScript: Fast, Smooth, Lag-Free Sky Teleport + Clone + Persisted Drag + Toast
+-- LocalScript: Outside-Map Teleport + Self-View Orbit Camera + Persisted Drag + Toast
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -9,21 +9,17 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local camera = workspace.CurrentCamera
 
-local SKY_OFFSET = Vector3.new(0, 1500, 0) -- Mobile streaming & void-safe height
+local SKY_OFFSET = Vector3.new(0, 350, 0) -- Safe height (agar void ho toh 120-250 try karo)
 local TOGGLE_HOTKEY = Enum.KeyCode.V
-local TOGGLE_COOLDOWN = 0.35 -- Rapid tap lag/race guard
+local TOGGLE_COOLDOWN = 0.35
 local DRAG_THRESHOLD = 6
 local invisRemote = ReplicatedStorage:FindFirstChild("SkyInvisRemote")
 
 local function getHotkeyLabel(keyCode: Enum.KeyCode): string
 	local name = keyCode.Name
-	if name == "LeftShift" or name == "RightShift" then
-		return "SHIFT"
-	elseif name == "LeftControl" or name == "RightControl" then
-		return "CTRL"
-	elseif name == "LeftAlt" or name == "RightAlt" then
-		return "ALT"
-	end
+	if name == "LeftShift" or name == "RightShift" then return "SHIFT" end
+	if name == "LeftControl" or name == "RightControl" then return "CTRL" end
+	if name == "LeftAlt" or name == "RightAlt" then return "ALT" end
 	return string.upper(name)
 end
 
@@ -33,6 +29,7 @@ local savedBtnScalePos: Vector2? = nil
 local gui = Instance.new("ScreenGui")
 gui.Name = "SkyCloneInvisGui"
 gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
 gui.Parent = playerGui
 
 -- Bigger On/Off Button + Hotkey Badge
@@ -43,6 +40,7 @@ btn.Position = UDim2.new(1, -212, 0, 16)
 btn.BackgroundColor3 = Color3.fromRGB(30, 34, 44)
 btn.Text = ""
 btn.AutoButtonColor = false
+btn.ZIndex = 20
 btn.Parent = gui
 
 Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 10)
@@ -62,6 +60,7 @@ stateLabel.Font = Enum.Font.GothamBold
 stateLabel.TextSize = 14
 stateLabel.TextXAlignment = Enum.TextXAlignment.Left
 stateLabel.Text = "INVIS: OFF"
+stateLabel.ZIndex = 21
 stateLabel.Parent = btn
 
 local hotkeyBadge = Instance.new("TextLabel")
@@ -74,6 +73,7 @@ hotkeyBadge.TextColor3 = Color3.fromRGB(195, 206, 226)
 hotkeyBadge.Font = Enum.Font.GothamBold
 hotkeyBadge.TextSize = 11
 hotkeyBadge.Text = hotkeyText
+hotkeyBadge.ZIndex = 21
 hotkeyBadge.Parent = btn
 Instance.new("UICorner", hotkeyBadge).CornerRadius = UDim.new(0, 6)
 
@@ -113,6 +113,7 @@ toastHolder.Name = "ToastHolder"
 toastHolder.Size = UDim2.fromOffset(220, 40)
 toastHolder.Position = UDim2.fromOffset(16, 74)
 toastHolder.BackgroundTransparency = 1
+toastHolder.ZIndex = 20
 toastHolder.Parent = gui
 
 local function syncToastHolder()
@@ -149,6 +150,7 @@ local function showNotification(title: string, isEnabled: boolean)
 	toast.Position = UDim2.fromOffset(24, 0)
 	toast.BackgroundColor3 = isEnabled and Color3.fromRGB(24, 92, 66) or Color3.fromRGB(38, 43, 56)
 	toast.BackgroundTransparency = 1
+	toast.ZIndex = 20
 	toast.Parent = toastHolder
 	activeToast = toast
 
@@ -201,140 +203,119 @@ local function showNotification(title: string, isEnabled: boolean)
 	end)
 end
 
--- Lightweight cached clone (avoids heavy re-cloning stutter on mobile)
+-- State
 local isOn = false
 local isBusy = false
 local lastToggleTime = 0
 local savedCFrame: CFrame? = nil
-local cachedClone: Model? = nil
-local cachedCloneHum: Humanoid? = nil
-local cachedCloneRoot: BasePart? = nil
-local cachedChar: Model? = nil
-local cachedParts: { BasePart } = {}
-local cachedRoot: BasePart? = nil
+local ghostModel: Model? = nil
 
-local function rebuildPartCache(char: Model)
-	table.clear(cachedParts)
-	cachedChar = char
-	cachedRoot = char:FindFirstChild("HumanoidRootPart") :: BasePart?
-	for _, d in ipairs(char:GetDescendants()) do
-		if d:IsA("BasePart") then
-			table.insert(cachedParts, d)
-		end
-	end
-end
-
-local function destroyCachedClone()
-	if cachedClone then
-		cachedClone:Destroy()
-		cachedClone = nil
-		cachedCloneHum = nil
-		cachedCloneRoot = nil
-	end
-end
-
-local function ensureCachedClone(char: Model): (Model?, Humanoid?, BasePart?)
-	if cachedClone and cachedClone.Parent and cachedChar == char and cachedCloneRoot and cachedCloneRoot.Parent then
-		return cachedClone, cachedCloneHum, cachedCloneRoot
-	end
-
-	destroyCachedClone()
-
-	-- Fast lightweight rig using only cached BaseParts (no heavy accessory/script clone spike)
-	local clone = Instance.new("Model")
-	clone.Name = "BodyClone"
-
-	local cloneRoot: BasePart? = nil
-	for _, srcPart in ipairs(cachedParts) do
-		if srcPart.Parent and srcPart.Name ~= "HumanoidRootPart" then
-			local p = Instance.new("Part")
-			p.Name = srcPart.Name
-			p.Size = srcPart.Size
-			p.CFrame = srcPart.CFrame
-			p.Color = srcPart.Color
-			p.Material = srcPart.Material
-			p.Transparency = srcPart.Transparency
-			p.Anchored = true
-			p.CanCollide = false
-			p.CanQuery = false
-			p.CanTouch = false
-			p.CastShadow = false
-			p.Parent = clone
-			if srcPart.Name == "UpperTorso" or srcPart.Name == "Torso" then
-				cloneRoot = p
-			end
-		end
-	end
-
-	if not cloneRoot then
-		cloneRoot = clone:FindFirstChildWhichIsA("BasePart")
-	end
-
-	local hum = Instance.new("Humanoid")
-	hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-	hum.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
-	hum.Parent = clone
-
-	if cloneRoot then
-		clone.PrimaryPart = cloneRoot
-	end
-
-	clone.Parent = workspace
-	cachedClone = clone
-	cachedCloneHum = hum
-	cachedCloneRoot = cloneRoot
-	return clone, hum, cloneRoot
-end
-
-local function placeCloneAt(originCFrame: CFrame, visible: boolean)
-	local char = player.Character
-	if not char then return end
-	if cachedChar ~= char then
-		rebuildPartCache(char)
-	end
-
-	local clone, hum, root = ensureCachedClone(char)
-	if not clone or not root then return end
-
-	clone.Parent = visible and workspace or nil
-	if visible then
-		clone:PivotTo(originCFrame)
-		if hum then
-			camera.CameraType = Enum.CameraType.Custom
-			camera.CameraSubject = hum
-		end
-	end
-end
-
-local function fastTeleportBody(targetCFrame: CFrame, anchorInSky: boolean)
-	local char = player.Character
-	if not char then return end
-	if cachedChar ~= char then
-		rebuildPartCache(char)
-	end
-	local root = cachedRoot
-	if not root or not root.Parent then return end
-
-	-- Single-pass physics zero + anchor before pivot to avoid frame-to-frame jitter
-	root.Anchored = anchorInSky
-	root.AssemblyLinearVelocity = Vector3.zero
-	root.AssemblyAngularVelocity = Vector3.zero
-
-	char:PivotTo(targetCFrame)
-
-	for i = 1, #cachedParts do
-		local p = cachedParts[i]
-		if p.Parent then
-			p.AssemblyLinearVelocity = Vector3.zero
-			p.AssemblyAngularVelocity = Vector3.zero
-		end
-	end
-end
+-- Self-view orbit camera state
+local yaw = 0
+local pitch = 0.22
+local distance = 8.5
+local orbitDragging = false
+local orbitInput: InputObject? = nil
+local lastOrbitPos = Vector2.zero
+local CAM_BIND_NAME = "SkyInvisSelfViewCam"
 
 local function setButtonVisual(enabled: boolean)
 	stateLabel.Text = enabled and "INVIS: ON" or "INVIS: OFF"
 	btn.BackgroundColor3 = enabled and Color3.fromRGB(36, 130, 92) or Color3.fromRGB(30, 34, 44)
 	btnStroke.Color = enabled and Color3.fromRGB(78, 212, 152) or Color3.fromRGB(85, 98, 122)
+end
+
+local function destroyGhost()
+	if ghostModel then
+		ghostModel:Destroy()
+		ghostModel = nil
+	end
+end
+
+local function buildSelfGhost(originCFrame: CFrame)
+	destroyGhost()
+	local char = player.Character
+	if not char then return end
+
+	local model = Instance.new("Model")
+	model.Name = "SelfViewGhost"
+
+	local anchorPart: BasePart? = nil
+	for _, d in ipairs(char:GetDescendants()) do
+		if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
+			local p = Instance.new("Part")
+			p.Name = d.Name
+			p.Size = d.Size
+			p.CFrame = d.CFrame
+			p.Color = d.Color
+			p.Material = d.Material
+			p.Transparency = math.clamp(d.Transparency + 0.25, 0.25, 0.75)
+			p.Anchored = true
+			p.CanCollide = false
+			p.CanQuery = false
+			p.CanTouch = false
+			p.CastShadow = false
+			p.Parent = model
+			if d.Name == "UpperTorso" or d.Name == "Torso" or d.Name == "Head" then
+				anchorPart = p
+			end
+		end
+	end
+
+	if not anchorPart then
+		anchorPart = model:FindFirstChildWhichIsA("BasePart")
+	end
+	if anchorPart then
+		model.PrimaryPart = anchorPart
+	end
+
+	model.Parent = workspace
+	model:PivotTo(originCFrame)
+	ghostModel = model
+end
+
+local function startSelfViewCamera(targetCFrame: CFrame)
+	pcall(function()
+		RunService:UnbindFromRenderStep(CAM_BIND_NAME)
+	end)
+
+	local focusPos = targetCFrame.Position + Vector3.new(0, 1.5, 0)
+	camera.CameraType = Enum.CameraType.Scriptable
+
+	RunService:BindToRenderStep(CAM_BIND_NAME, Enum.RenderPriority.Camera.Value + 1, function()
+		if not isOn then return end
+		local rot = CFrame.fromEulerAnglesYXZ(-pitch, yaw, 0)
+		local camPos = focusPos + (rot * Vector3.new(0, 0, distance))
+		camera.CFrame = CFrame.lookAt(camPos, focusPos)
+	end)
+end
+
+local function stopSelfViewCamera()
+	pcall(function()
+		RunService:UnbindFromRenderStep(CAM_BIND_NAME)
+	end)
+	camera.CameraType = Enum.CameraType.Custom
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		camera.CameraSubject = hum
+	end
+end
+
+local function moveCharacter(targetCFrame: CFrame, anchorRoot: boolean)
+	local char = player.Character
+	if not char then return end
+	local root = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then return end
+
+	root.Anchored = anchorRoot
+	for _, d in ipairs(char:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.AssemblyLinearVelocity = Vector3.zero
+			d.AssemblyAngularVelocity = Vector3.zero
+		end
+	end
+	char:PivotTo(targetCFrame)
 end
 
 local function toggleInvis()
@@ -343,13 +324,9 @@ local function toggleInvis()
 	lastToggleTime = now
 
 	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not char or not hum then return end
-	if cachedChar ~= char then
-		rebuildPartCache(char)
-	end
-	local root = cachedRoot
-	if not root then return end
+	if not char or not root or not hum then return end
 
 	isBusy = true
 	isOn = not isOn
@@ -357,28 +334,29 @@ local function toggleInvis()
 
 	if isOn then
 		savedCFrame = root.CFrame
-		local skyCFrame = savedCFrame + SKY_OFFSET
+		local _, ry, _ = savedCFrame:ToEulerAnglesYXZ()
+		yaw = ry
+		pitch = 0.22
 
-		-- Order: body upar anchor -> clone purani jagah -> camera swap (zero mid-air lag)
-		fastTeleportBody(skyCFrame, true)
-		placeCloneAt(savedCFrame, true)
+		local outsideCFrame = savedCFrame + SKY_OFFSET
+		moveCharacter(outsideCFrame, true)
+		buildSelfGhost(savedCFrame)
+		startSelfViewCamera(savedCFrame)
 
 		if invisRemote and invisRemote:IsA("RemoteEvent") then
 			task.defer(function()
-				invisRemote:FireServer(true, skyCFrame, savedCFrame)
+				invisRemote:FireServer(true, outsideCFrame, savedCFrame)
 			end)
 		end
 
 		setButtonVisual(true)
-		showNotification("Invisibility ON • Fast TP", true)
+		showNotification("Invisibility ON • Self View", true)
 	else
-		local returnCFrame = savedCFrame or root.CFrame
+		stopSelfViewCamera()
+		destroyGhost()
 
-		-- Order: body return -> camera back -> hide clone
-		fastTeleportBody(returnCFrame, false)
-		camera.CameraType = Enum.CameraType.Custom
-		camera.CameraSubject = hum
-		placeCloneAt(returnCFrame, false)
+		local returnCFrame = savedCFrame or root.CFrame
+		moveCharacter(returnCFrame, false)
 
 		if invisRemote and invisRemote:IsA("RemoteEvent") then
 			task.defer(function()
@@ -393,7 +371,39 @@ local function toggleInvis()
 	isBusy = false
 end
 
--- Drag + Click separation (Mouse + Touch) with scale-based persistence
+-- Orbit camera drag (Mouse Right-Click or Touch outside button)
+UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+	if not isOn or gameProcessed then return end
+	if input.UserInputType == Enum.UserInputType.MouseButton2 or input.UserInputType == Enum.UserInputType.Touch then
+		orbitDragging = true
+		orbitInput = input
+		lastOrbitPos = input.Position
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input: InputObject)
+	if not isOn or not orbitDragging or input ~= orbitInput then return end
+	local delta = input.Position - lastOrbitPos
+	lastOrbitPos = input.Position
+	yaw -= delta.X * 0.006
+	pitch = math.clamp(pitch + delta.Y * 0.005, -0.75, 1.15)
+end)
+
+UserInputService.InputEnded:Connect(function(input: InputObject)
+	if input == orbitInput then
+		orbitDragging = false
+		orbitInput = nil
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input: InputObject, gameProcessed: boolean)
+	if not isOn or gameProcessed then return end
+	if input.UserInputType == Enum.UserInputType.MouseWheel then
+		distance = math.clamp(distance - input.Position.Z * 1.5, 4, 22)
+	end
+end)
+
+-- Button Drag + Click (Mouse + Touch) with scale persistence
 local dragging = false
 local movedEnough = false
 local dragInput: InputObject? = nil
@@ -446,19 +456,17 @@ UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: 
 	end
 end)
 
-player.CharacterAdded:Connect(function(char)
+player.CharacterAdded:Connect(function()
 	isOn = false
 	isBusy = false
 	savedCFrame = nil
-	destroyCachedClone()
-	rebuildPartCache(char)
+	orbitDragging = false
+	orbitInput = nil
+	stopSelfViewCamera()
+	destroyGhost()
 	setButtonVisual(false)
 	task.defer(function()
 		restoreButtonPosition()
 		syncToastHolder()
 	end)
 end)
-
-if player.Character then
-	rebuildPartCache(player.Character)
-end
