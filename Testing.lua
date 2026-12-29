@@ -4,11 +4,14 @@ local TweenService = game:GetService("TweenService")
 local TeleportService = game:GetService("TeleportService")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui")
 
 local DISCORD_INVITE = "https://discord.gg/QxRKp9wNeE"
+local TOGGLE_KEY = Enum.KeyCode.RightShift -- PC keybind to open/close panel
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "KerrHubGui"
@@ -62,14 +65,14 @@ make("UIStroke", {
 }, frame)
 
 local title = make("TextLabel", {
-	Size = UDim2.new(1, -116, 0, 45),
+	Size = UDim2.new(1, -158, 0, 45),
 	Position = UDim2.fromOffset(14, 0),
 	BackgroundTransparency = 1,
 	Font = Enum.Font.GothamBold,
 	TextSize = 18,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	TextColor3 = theme.text,
-	Text = "KERR HUB x EVEIL",
+	Text = "KERR HUB",
 }, frame)
 
 local discordButton = make("TextButton", {
@@ -113,6 +116,47 @@ discordButton.MouseButton1Click:Connect(function()
 	copyingDiscord = false
 end)
 
+-- Compact panel toggle button (works on mobile/touch as well as PC)
+local panelToggleChip = make("TextButton", {
+	Size = UDim2.fromOffset(66, 28),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.04),
+	BackgroundColor3 = theme.surface,
+	AutoButtonColor = false,
+	BorderSizePixel = 0,
+	Font = Enum.Font.GothamMedium,
+	TextSize = 12,
+	TextColor3 = theme.text,
+	Text = "Panel",
+	Visible = false,
+}, gui)
+corner(panelToggleChip, 8)
+make("UIStroke", {
+	Thickness = 1,
+	Color = theme.border,
+	Transparency = 0.45,
+}, panelToggleChip)
+
+local panelOpen = true
+local function setPanelOpen(state)
+	panelOpen = state
+	frame.Visible = panelOpen
+	panelToggleChip.Visible = not panelOpen
+end
+
+panelToggleChip.MouseButton1Click:Connect(function()
+	setPanelOpen(true)
+end)
+
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed then
+		return
+	end
+	if input.KeyCode == TOGGLE_KEY then
+		setPanelOpen(not panelOpen)
+	end
+end)
+
 local function makeButton(text, y, color, textColor)
 	local button = make("TextButton", {
 		Size = UDim2.new(1, -30, 0, 52),
@@ -150,6 +194,11 @@ local function getRoot()
 	return character and character:FindFirstChild("HumanoidRootPart")
 end
 
+local function getHumanoid()
+	local character = localPlayer.Character
+	return character and character:FindFirstChildOfClass("Humanoid")
+end
+
 local function safeChild(parent, index)
 	if not parent then
 		return nil
@@ -163,18 +212,22 @@ local function safeChild(parent, index)
 	return children[index]
 end
 
-local function touchTargets(targets, repeatCount, interDelay)
+local function touchTargets(targets, repeatCount, interDelay, maxTargets)
 	local r = getRoot()
 	if not r or type(firetouchinterest) ~= "function" then
 		return
 	end
 	local reps = math.max(1, repeatCount or 1)
+	local cap = maxTargets or math.huge
 	local seenParts = {}
 	local cleanTargets = {}
 	for _, v in ipairs(targets) do
 		if v and v:IsA("BasePart") and not seenParts[v] then
 			seenParts[v] = true
 			table.insert(cleanTargets, v)
+			if #cleanTargets >= cap then
+				break
+			end
 		end
 	end
 
@@ -196,14 +249,19 @@ end
 local runButton = makeButton("Touch all disappearing blocks", 48, theme.blue)
 local loopButton = makeButton("Start touch all disappearing blocks loop", 112, theme.green)
 
-local DELAY = 0.1 -- seconds to wait between loop runs
+local DELAY = 0.05 -- seconds to wait between loop runs (lowered for higher throughput)
+local BLOCK_LOOP_BURST_COUNT = 6 -- waves per loop tick (limit-aware)
+local BLOCK_LOOP_INTER_DELAY = 0.01 -- pause between waves inside a tick
+local BLOCK_LOOP_MAX_TARGETS = 250 -- hard cap to prevent frame lockups
 local PRESS_LOOP_DELAY = 0.25 -- seconds to wait between Loop press button runs
 local PRESS_BURST_COUNT = 24 -- ultra power burst waves per Press button activation
 local PRESS_INTER_BURST_DELAY = 0.015 -- brief pause between burst waves to avoid executor drop
 local PRESS_TELEPORT_ON_BURST = false -- set true only if Gudock requires physical proximity
+local FLY_SPEED = 55 -- studs/sec for PC and Mobile fly
 local loop = nil
+local loopTickBusy = false
 
-local function runScript()
+local function collectAllBlocksTargets()
 	local trollPart1 = workspace:FindFirstChild("TrollPart1")
 	local trollStair = workspace:FindFirstChild("TrollStair")
 	local namedPart = trollPart1 and trollPart1:FindFirstChild("\236\130\172\235\157\188\236\167\128\235\138\148 \237\140\140\237\138\184")
@@ -315,15 +373,54 @@ local function runScript()
 		safeChild(trollStair, 3),
 	}
 
-	touchTargets(targets, 3, 0.01)
+	local function appendFolderParts(folder)
+		if not folder then
+			return
+		end
+		for _, desc in ipairs(folder:GetDescendants()) do
+			if desc:IsA("BasePart") then
+				table.insert(targets, desc)
+				if #targets >= BLOCK_LOOP_MAX_TARGETS then
+					break
+				end
+			end
+		end
+	end
+
+	appendFolderParts(trollPart1)
+	if #targets < BLOCK_LOOP_MAX_TARGETS then
+		appendFolderParts(trollStair)
+	end
+
+	return targets
 end
 
-runButton.MouseButton1Click:Connect(runScript)
+local function runScript(isLoopTick)
+	if isLoopTick and loopTickBusy then
+		return
+	end
+	if isLoopTick then
+		loopTickBusy = true
+	end
+
+	local targets = collectAllBlocksTargets()
+	if isLoopTick then
+		touchTargets(targets, BLOCK_LOOP_BURST_COUNT, BLOCK_LOOP_INTER_DELAY, BLOCK_LOOP_MAX_TARGETS)
+		loopTickBusy = false
+	else
+		touchTargets(targets, 3, 0.01, BLOCK_LOOP_MAX_TARGETS)
+	end
+end
+
+runButton.MouseButton1Click:Connect(function()
+	runScript(false)
+end)
 
 loopButton.MouseButton1Click:Connect(function()
 	if loop then
 		task.cancel(loop)
 		loop = nil
+		loopTickBusy = false
 		loopButton.Text = "Start touch all disappearing blocks loop"
 		loopButton.BackgroundColor3 = theme.green
 	else
@@ -331,7 +428,7 @@ loopButton.MouseButton1Click:Connect(function()
 		loopButton.BackgroundColor3 = theme.red
 		loop = task.spawn(function()
 			while true do
-				runScript()
+				runScript(true)
 				task.wait(DELAY)
 			end
 		end)
@@ -375,6 +472,123 @@ hopButton.MouseButton1Click:Connect(function()
 	task.wait(5)
 	hopButton.Text = "Server hop"
 	hopping = false
+end)
+
+-- Built-in Fly (PC + Mobile)
+local flying = false
+local flyConn = nil
+local flyBV = nil
+local flyBG = nil
+
+local function stopFly()
+	flying = false
+	if flyConn then
+		flyConn:Disconnect()
+		flyConn = nil
+	end
+	if flyBV then
+		flyBV:Destroy()
+		flyBV = nil
+	end
+	if flyBG then
+		flyBG:Destroy()
+		flyBG = nil
+	end
+	local hum = getHumanoid()
+	if hum then
+		hum.PlatformStand = false
+	end
+end
+
+local function startFly()
+	local root = getRoot()
+	local hum = getHumanoid()
+	if not root or not hum then
+		return
+	end
+	stopFly()
+	flying = true
+	hum.PlatformStand = true
+
+	flyBV = Instance.new("BodyVelocity")
+	flyBV.Name = "KerrFlyVelocity"
+	flyBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+	flyBV.Velocity = Vector3.zero
+	flyBV.Parent = root
+
+	flyBG = Instance.new("BodyGyro")
+	flyBG.Name = "KerrFlyGyro"
+	flyBG.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
+	flyBG.P = 3000
+	flyBG.CFrame = workspace.CurrentCamera.CFrame
+	flyBG.Parent = root
+
+	flyConn = RunService.RenderStepped:Connect(function()
+		if not flying then
+			return
+		end
+		local currentRoot = getRoot()
+		local currentHum = getHumanoid()
+		local cam = workspace.CurrentCamera
+		if not currentRoot or not currentHum or not cam then
+			return
+		end
+
+		if flyBV.Parent ~= currentRoot then
+			flyBV.Parent = currentRoot
+		end
+		if flyBG.Parent ~= currentRoot then
+			flyBG.Parent = currentRoot
+		end
+
+		local moveDir = currentHum.MoveDirection
+		local vertical = 0
+		if UserInputService.KeyboardEnabled then
+			if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+				vertical += 1
+			end
+			if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+				vertical -= 1
+			end
+		end
+		if UserInputService.TouchEnabled and currentHum.Jump then
+			vertical += 0.65
+		end
+
+		local camLook = cam.CFrame.LookVector
+		local flatLook = Vector3.new(camLook.X, 0, camLook.Z)
+		if flatLook.Magnitude > 0.001 then
+			flatLook = flatLook.Unit
+		end
+
+		local velocity = moveDir * FLY_SPEED + Vector3.new(0, vertical * FLY_SPEED * 0.85, 0)
+		if moveDir.Magnitude > 0.05 and UserInputService.TouchEnabled then
+			velocity += flatLook * (moveDir.Magnitude * FLY_SPEED * 0.25)
+		end
+
+		flyBV.Velocity = velocity
+		flyBG.CFrame = CFrame.lookAt(currentRoot.Position, currentRoot.Position + camLook)
+	end)
+end
+
+local flyButton = makeButton("Fly (PC/Mobile): OFF", 304, theme.amber)
+flyButton.MouseButton1Click:Connect(function()
+	if flying then
+		stopFly()
+		flyButton.Text = "Fly (PC/Mobile): OFF"
+		flyButton.BackgroundColor3 = theme.amber
+	else
+		startFly()
+		flyButton.Text = "Fly (PC/Mobile): ON"
+		flyButton.BackgroundColor3 = theme.green
+	end
+end)
+
+localPlayer.CharacterAdded:Connect(function()
+	if flying then
+		task.wait(0.25)
+		startFly()
+	end
 end)
 
 local minButton = make("TextButton", {
@@ -422,7 +636,7 @@ local pageLabel = make("TextLabel", {
 	TextColor3 = theme.mutedText,
 }, frame)
 
-local page1 = { runButton, loopButton, hopButton }
+local page1 = { runButton, loopButton, hopButton, flyButton }
 local page2 = {}
 local page3 = {}
 local currentPage = 1
