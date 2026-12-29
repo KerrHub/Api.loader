@@ -1,551 +1,522 @@
+-- ServerScriptService/CompleteNekoCatServer.server.lua
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local Lighting = game:GetService("Lighting")
-local Workspace = game:GetService("Workspace")
-local Stats = game:GetService("Stats")
+local Debris = game:GetService("Debris")
 
-local LocalPlayer = Players.LocalPlayer
-local DISCORD_INVITE = "https://discord.gg/QxRKp9wNeE"
+local CONFIG = {
+	CatMaxHp = 100,
+	CatDownDuration = 10,
+	RoamSpeed = 16,
+	PounceSpeed = 52,
+	AutoEventInterval = 22,
+	AdminUserIds = {
+		-- [12345678] = true,
+	},
+}
 
-local KerrHubPerf = {}
+-- Remotes
+local remotes = ReplicatedStorage:FindFirstChild("NekoRemotes")
+if not remotes then
+	remotes = Instance.new("Folder")
+	remotes.Name = "NekoRemotes"
+	remotes.Parent = ReplicatedStorage
+end
 
-local function copyToClipboard(text)
-	local fn = setclipboard or toclipboard or (syn and syn.write_clipboard) or (Clipboard and Clipboard.set)
-	if type(fn) == "function" then
-		return pcall(fn, text)
+local nekoEvent = remotes:FindFirstChild("NekoAction") :: RemoteEvent?
+if not nekoEvent then
+	nekoEvent = Instance.new("RemoteEvent")
+	nekoEvent.Name = "NekoAction"
+	nekoEvent.Parent = remotes
+end
+
+local statusEvent = remotes:FindFirstChild("StatusUpdate") :: RemoteEvent?
+if not statusEvent then
+	statusEvent = Instance.new("RemoteEvent")
+	statusEvent.Name = "StatusUpdate"
+	statusEvent.Parent = remotes
+end
+
+local propsFolder = workspace:FindFirstChild("CatTrollProps") or Instance.new("Folder")
+propsFolder.Name = "CatTrollProps"
+propsFolder.Parent = workspace
+
+-- Cooldowns
+local actionCooldowns: { [number]: { [string]: number } } = {}
+local COOLDOWN_SECONDS = {
+	Pounce = 2.0,
+	Zoomies = 5.0,
+	PawSwipe = 1.2,
+	ChaseTail = 3.0,
+	CatDown = 3.0,
+	CatRevive = 2.0,
+}
+
+local function isAdmin(player: Player): boolean
+	if game.CreatorType == Enum.CreatorType.User and player.UserId == game.CreatorId then
+		return true
 	end
+	return CONFIG.AdminUserIds[player.UserId] == true
+end
+
+local function onCooldown(player: Player, key: string): boolean
+	local cd = COOLDOWN_SECONDS[key]
+	if not cd then
+		return false
+	end
+	actionCooldowns[player.UserId] = actionCooldowns[player.UserId] or {}
+	local now = os.clock()
+	local last = actionCooldowns[player.UserId][key] or 0
+	if (now - last) < cd then
+		return true
+	end
+	actionCooldowns[player.UserId][key] = now
 	return false
 end
 
-local autoCopied = copyToClipboard(DISCORD_INVITE)
-
-function KerrHubPerf.CopyDiscord(customUrl)
-	return copyToClipboard(customUrl or DISCORD_INVITE)
+local function getBaseplate(): BasePart?
+	local bp = workspace:FindFirstChild("Baseplate")
+	return if bp and bp:IsA("BasePart") then bp else nil
 end
 
-local ConnTracker = {}
-ConnTracker.__index = ConnTracker
-
-function ConnTracker.new(name)
-	return setmetatable({
-		name = name or "KerrHubModule",
-		conns = {},
-		threads = {},
-	}, ConnTracker)
+local function getBaseplateTopY(): number
+	local bp = getBaseplate()
+	return if bp then (bp.Position.Y + bp.Size.Y * 0.5) else 0
 end
 
-function ConnTracker:connect(signal, tag, fn)
-	local conn = signal:Connect(fn)
-	self.conns[#self.conns + 1] = {
-		conn = conn,
-		tag = tag or "unnamed",
-		connectedAt = os.clock(),
+-- Server Cat State
+local catState = "ROAM" -- "ROAM" | "POUNCE" | "DOWN"
+local catHp = CONFIG.CatMaxHp
+local catDownUntil = 0
+local lastPounceTime = 0
+local animPhase = 0
+local autoEnabled = true
+
+local function broadcast(msg: string)
+	workspace:SetAttribute("CatBanner", msg)
+	workspace:SetAttribute("CatState", catState)
+	workspace:SetAttribute("CatHP", catHp)
+	statusEvent:FireAllClients(msg)
+end
+
+-- Build 3D Server Cat Rig
+local function createCatRig()
+	local old = workspace:FindFirstChild("ServerCatRig")
+	if old then
+		old:Destroy()
+	end
+
+	local model = Instance.new("Model")
+	model.Name = "ServerCatRig"
+
+	local furColor = Color3.fromRGB(42, 44, 52)
+	local bellyColor = Color3.fromRGB(225, 215, 205)
+	local earInner = Color3.fromRGB(235, 145, 165)
+
+	local function makePart(name: string, size: Vector3, color: Color3, material: Enum.Material): BasePart
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.Color = color
+		p.Material = material
+		p.Anchored = true
+		p.CanCollide = false
+		p.Parent = model
+		return p
+	end
+
+	local root = makePart("Root", Vector3.new(2.2, 1.8, 4.2), furColor, Enum.Material.SmoothPlastic)
+	root.Transparency = 1
+	model.PrimaryPart = root
+
+	local parts = {
+		Body = makePart("Body", Vector3.new(2.0, 1.7, 3.6), furColor, Enum.Material.Fabric),
+		Chest = makePart("Chest", Vector3.new(1.5, 1.2, 1.0), bellyColor, Enum.Material.Fabric),
+		Head = makePart("Head", Vector3.new(1.85, 1.65, 1.85), furColor, Enum.Material.Fabric),
+		Snout = makePart("Snout", Vector3.new(0.85, 0.55, 0.55), bellyColor, Enum.Material.Fabric),
+		EyeL = makePart("EyeL", Vector3.new(0.28, 0.28, 0.16), Color3.fromRGB(130, 255, 150), Enum.Material.Neon),
+		EyeR = makePart("EyeR", Vector3.new(0.28, 0.28, 0.16), Color3.fromRGB(130, 255, 150), Enum.Material.Neon),
+		EarL = makePart("EarL", Vector3.new(0.45, 0.75, 0.45), furColor, Enum.Material.Fabric),
+		EarR = makePart("EarR", Vector3.new(0.45, 0.75, 0.45), furColor, Enum.Material.Fabric),
+		EarInnerL = makePart("EarInnerL", Vector3.new(0.22, 0.42, 0.15), earInner, Enum.Material.SmoothPlastic),
+		EarInnerR = makePart("EarInnerR", Vector3.new(0.22, 0.42, 0.15), earInner, Enum.Material.SmoothPlastic),
+		Tail = makePart("Tail", Vector3.new(0.42, 0.42, 2.8), furColor, Enum.Material.Fabric),
+		LegFL = makePart("LegFL", Vector3.new(0.48, 1.35, 0.48), furColor, Enum.Material.Fabric),
+		LegFR = makePart("LegFR", Vector3.new(0.48, 1.35, 0.48), furColor, Enum.Material.Fabric),
+		LegBL = makePart("LegBL", Vector3.new(0.52, 1.35, 0.52), furColor, Enum.Material.Fabric),
+		LegBR = makePart("LegBR", Vector3.new(0.52, 1.35, 0.52), furColor, Enum.Material.Fabric),
 	}
-	return conn
+
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "CatTag"
+	billboard.Size = UDim2.new(0, 230, 0, 54)
+	billboard.StudsOffset = Vector3.new(0, 3.6, 0)
+	billboard.AlwaysOnTop = true
+	billboard.Parent = root
+
+	local tagLabel = Instance.new("TextLabel")
+	tagLabel.Size = UDim2.new(1, 0, 1, 0)
+	tagLabel.BackgroundColor3 = Color3.fromRGB(20, 20, 28)
+	tagLabel.BackgroundTransparency = 0.25
+	tagLabel.TextColor3 = Color3.fromRGB(255, 235, 160)
+	tagLabel.Font = Enum.Font.GothamBold
+	tagLabel.TextSize = 14
+	tagLabel.Text = "🐱 SERVER CAT [100 HP]"
+	tagLabel.Parent = billboard
+	Instance.new("UICorner", tagLabel).CornerRadius = UDim.new(0, 8)
+
+	model.Parent = workspace
+	return model, root, parts, tagLabel
 end
 
-function ConnTracker:trackThread(thread, tag)
-	self.threads[#self.threads + 1] = {
-		thread = thread,
-		tag = tag or "loop",
-	}
-	return thread
-end
+local _, catRoot, catParts, catTag = createCatRig()
+local currentCatCFrame = CFrame.new(0, getBaseplateTopY() + 2.1, 0)
+local catVelocity = Vector3.zero
 
-function ConnTracker:countActive()
-	local active = 0
-	for _, entry in ipairs(self.conns) do
-		if entry.conn and entry.conn.Connected then
-			active += 1
-		end
+local function updateCatRig(dt: number)
+	animPhase += dt * (if catState == "DOWN" then 0.5 else 9)
+
+	local baseCF = currentCatCFrame
+	if catState == "DOWN" then
+		local _, yaw, _ = currentCatCFrame:ToEulerAnglesYXZ()
+		baseCF = CFrame.new(currentCatCFrame.Position.X, getBaseplateTopY() + 1.0, currentCatCFrame.Position.Z)
+			* CFrame.Angles(0, yaw, math.rad(82))
 	end
-	return active
-end
 
-function ConnTracker:dump()
-	for i, entry in ipairs(self.conns) do
-		warn(string.format(
-			"[CONN:%s #%d] tag=%s connected=%s age=%.1fs",
-			self.name, i, entry.tag, tostring(entry.conn.Connected), os.clock() - entry.connectedAt
-		))
-	end
-end
+	catRoot.CFrame = baseCF
+	catParts.Body.CFrame = baseCF * CFrame.new(0, 0.15, 0)
+	catParts.Chest.CFrame = baseCF * CFrame.new(0, 0.05, -1.65)
 
-function ConnTracker:cleanup()
-	for _, entry in ipairs(self.conns) do
-		if entry.conn and entry.conn.Connected then
-			entry.conn:Disconnect()
-		end
-	end
-	table.clear(self.conns)
+	local headBob = if catState == "DOWN" then math.sin(animPhase * 2) * 0.06 else math.sin(animPhase) * 0.08
+	local headCF = baseCF * CFrame.new(0, 0.95 + headBob, -2.15) * CFrame.Angles(if catState == "DOWN" then math.rad(18) else 0, 0, 0)
+	catParts.Head.CFrame = headCF
+	catParts.Snout.CFrame = headCF * CFrame.new(0, -0.22, -1.05)
+	catParts.EyeL.CFrame = headCF * CFrame.new(-0.45, 0.15, -0.92)
+	catParts.EyeR.CFrame = headCF * CFrame.new(0.45, 0.15, -0.92)
 
-	for _, item in ipairs(self.threads) do
-		pcall(task.cancel, item.thread)
-	end
-	table.clear(self.threads)
-end
+	catParts.EarL.CFrame = headCF * CFrame.new(-0.62, 1.05, -0.05) * CFrame.Angles(0, 0, math.rad(18))
+	catParts.EarR.CFrame = headCF * CFrame.new(0.62, 1.05, -0.05) * CFrame.Angles(0, 0, math.rad(-18))
+	catParts.EarInnerL.CFrame = catParts.EarL.CFrame * CFrame.new(0, -0.05, -0.16)
+	catParts.EarInnerR.CFrame = catParts.EarR.CFrame * CFrame.new(0, -0.05, -0.16)
 
-KerrHubPerf.ConnTracker = ConnTracker
+	local tailWag = math.sin(animPhase * 0.8) * 0.45
+	catParts.Tail.CFrame = baseCF * CFrame.new(0, 0.95, 2.95) * CFrame.Angles(math.rad(38), tailWag, 0)
 
-local ExtraTrim = {}
+	local swing = if catState == "DOWN" then 0.1 else math.sin(animPhase) * 0.55
+	catParts.LegFL.CFrame = baseCF * CFrame.new(-0.82, -0.75, -1.35) * CFrame.Angles(swing, 0, 0)
+	catParts.LegFR.CFrame = baseCF * CFrame.new(0.82, -0.75, -1.35) * CFrame.Angles(-swing, 0, 0)
+	catParts.LegBL.CFrame = baseCF * CFrame.new(-0.85, -0.75, 1.35) * CFrame.Angles(-swing, 0, 0)
+	catParts.LegBR.CFrame = baseCF * CFrame.new(0.85, -0.75, 1.35) * CFrame.Angles(swing, 0, 0)
 
-function ExtraTrim.isInFov(origin, targetPos, fovDeg)
-	local cam = Workspace.CurrentCamera
-	if not cam then return true end
-	local toTarget = targetPos - origin
-	local len = toTarget.Magnitude
-	if len <= 0.001 then return true end
-	local forward = cam.CFrame.LookVector
-	local cosThreshold = math.cos(math.rad((fovDeg or 95) * 0.5))
-	return forward:Dot(toTarget / len) >= cosThreshold
-end
+	local isDown = (catState == "DOWN")
+	local eyeColor = if isDown then Color3.fromRGB(255, 70, 70) else Color3.fromRGB(130, 255, 150)
+	catParts.EyeL.Color = eyeColor
+	catParts.EyeR.Color = eyeColor
 
-function ExtraTrim.setPostTrim(enabled, savedMap)
-	savedMap = savedMap or {}
-	if enabled then
-		for _, obj in ipairs(Lighting:GetChildren()) do
-			if obj:IsA("BloomEffect") or obj:IsA("BlurEffect") or obj:IsA("SunRaysEffect") or obj:IsA("DepthOfFieldEffect") then
-				if savedMap[obj] == nil then
-					savedMap[obj] = obj.Enabled
-				end
-				obj.Enabled = false
-			end
-		end
+	if isDown then
+		local remaining = math.max(0, math.ceil(catDownUntil - os.clock()))
+		catTag.Text = string.format("💫 CAT DOWN! Revive in %ds", remaining)
+		catTag.TextColor3 = Color3.fromRGB(255, 110, 110)
 	else
-		for obj, wasEnabled in pairs(savedMap) do
-			if obj and obj.Parent then
-				obj.Enabled = wasEnabled
+		catTag.Text = string.format("🐱 SERVER CAT [%d HP]", catHp)
+		catTag.TextColor3 = Color3.fromRGB(255, 235, 160)
+	end
+end
+
+local function triggerCatDown(reason: string, duration: number?)
+	catState = "DOWN"
+	catHp = 0
+	catDownUntil = os.clock() + (duration or CONFIG.CatDownDuration)
+
+	local ring = Instance.new("Part")
+	ring.Shape = Enum.PartType.Cylinder
+	ring.Material = Enum.Material.Neon
+	ring.Color = Color3.fromRGB(255, 95, 115)
+	ring.Anchored = true
+	ring.CanCollide = false
+	ring.CFrame = CFrame.new(currentCatCFrame.Position.X, getBaseplateTopY() + 0.2, currentCatCFrame.Position.Z)
+		* CFrame.Angles(0, 0, math.rad(90))
+	ring.Size = Vector3.new(0.4, 2, 2)
+	ring.Parent = propsFolder
+	Debris:AddItem(ring, 1.2)
+
+	broadcast("💫 CAT DOWN (" .. reason .. ")!")
+end
+
+local function reviveCat()
+	catState = "ROAM"
+	catHp = CONFIG.CatMaxHp
+	broadcast("🐱 Server Cat wapas khada ho gaya!")
+end
+
+local function spawnSwipeArc(cframe: CFrame, color: Color3)
+	local arc = Instance.new("Part")
+	arc.Name = "PawSwipeArc"
+	arc.Size = Vector3.new(6, 0.4, 3)
+	arc.Material = Enum.Material.Neon
+	arc.Color = color
+	arc.Transparency = 0.25
+	arc.Anchored = true
+	arc.CanCollide = false
+	arc.CFrame = cframe * CFrame.new(0, 0.5, -4.2) * CFrame.Angles(0, math.rad(15), 0)
+	arc.Parent = propsFolder
+	Debris:AddItem(arc, 0.22)
+end
+
+local function pounceNearestPlayer()
+	if catState == "DOWN" or (os.clock() - lastPounceTime) < 5 then
+		return
+	end
+	lastPounceTime = os.clock()
+
+	local bestRoot: BasePart? = nil
+	local bestDist = 140
+	for _, plr in ipairs(Players:GetPlayers()) do
+		local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if root then
+			local d = (root.Position - currentCatCFrame.Position).Magnitude
+			if d < bestDist then
+				bestDist = d
+				bestRoot = root
 			end
 		end
 	end
-	return savedMap
-end
-
-function ExtraTrim.shouldRunPreview(previewState, isHubOpen, isImageTabActive)
-	if not previewState or previewState.paused then return false end
-	if isHubOpen == false then return false end
-	if isImageTabActive == false then return false end
-	return true
-end
-
-KerrHubPerf.ExtraTrim = ExtraTrim
-
-local PresetCache = {}
-PresetCache.__index = PresetCache
-
-function PresetCache.new(maxSlots)
-	return setmetatable({
-		maxSlots = maxSlots or 2,
-		order = {},
-		entries = {},
-		inFlight = {},
-	}, PresetCache)
-end
-
-local function removeFromOrder(order, key)
-	for i = #order, 1, -1 do
-		if order[i] == key then
-			table.remove(order, i)
-			return
-		end
-	end
-end
-
-function PresetCache:touch(key)
-	removeFromOrder(self.order, key)
-	self.order[#self.order + 1] = key
-end
-
-function PresetCache:evictIfNeeded(onEvict)
-	while #self.order > self.maxSlots do
-		local oldestKey = table.remove(self.order, 1)
-		local evicted = self.entries[oldestKey]
-		self.entries[oldestKey] = nil
-		if onEvict and evicted then
-			pcall(onEvict, oldestKey, evicted)
-		end
-	end
-end
-
-function PresetCache:getOrFetch(key, url, fetcher, imageLabel, onEvict)
-	if not key or not url then return nil end
-
-	local cached = self.entries[key]
-	if cached then
-		cached.lastUsed = os.clock()
-		self:touch(key)
-		if imageLabel and imageLabel.Image ~= cached.asset then
-			imageLabel.Image = cached.asset
-		end
-		return cached.asset
-	end
-
-	if self.inFlight[key] then
-		return nil
-	end
-	self.inFlight[key] = true
-
-	local ok, asset = pcall(fetcher, url)
-	self.inFlight[key] = nil
-
-	if not ok or not asset then
-		return nil
-	end
-
-	self.entries[key] = {
-		url = url,
-		asset = asset,
-		lastUsed = os.clock(),
-	}
-	self:touch(key)
-	self:evictIfNeeded(onEvict)
-
-	if imageLabel then
-		imageLabel.Image = asset
-	end
-	return asset
-end
-
-function PresetCache:clear(imageLabel)
-	table.clear(self.order)
-	table.clear(self.entries)
-	table.clear(self.inFlight)
-	if imageLabel then
-		imageLabel.Image = ""
-	end
-end
-
-KerrHubPerf.PresetCache = PresetCache
-
-local QualityController = {
-	_snapshot = {},
-	_postTrimMap = {},
-	_tracker = ConnTracker.new("QualityController"),
-	_scannedOnce = false,
-}
-
-local function saveLightingSnapshot()
-	if next(QualityController._snapshot) ~= nil then return end
-	QualityController._snapshot.GlobalShadows = Lighting.GlobalShadows
-	QualityController._snapshot.ShadowSoftness = Lighting.ShadowSoftness
-	QualityController._snapshot.FogEnd = Lighting.FogEnd
-	QualityController._snapshot.Effects = {}
-
-	for _, obj in ipairs(Lighting:GetChildren()) do
-		if obj:IsA("PostEffect") then
-			QualityController._snapshot.Effects[obj] = obj.Enabled
-		end
-	end
-end
-
-function QualityController.apply(mode)
-	saveLightingSnapshot()
-	mode = mode or "balanced"
-
-	if mode == "restore" then
-		pcall(function()
-			Lighting.GlobalShadows = QualityController._snapshot.GlobalShadows
-			Lighting.ShadowSoftness = QualityController._snapshot.ShadowSoftness
-			Lighting.FogEnd = QualityController._snapshot.FogEnd
-			for obj, wasEnabled in pairs(QualityController._snapshot.Effects or {}) do
-				if obj and obj.Parent then
-					obj.Enabled = wasEnabled
-				end
-			end
-			ExtraTrim.setPostTrim(false, QualityController._postTrimMap)
-			table.clear(QualityController._postTrimMap)
-		end)
-		QualityController._tracker:cleanup()
+	if not bestRoot then
 		return
 	end
 
-	pcall(function()
-		Lighting.GlobalShadows = true
-		Lighting.ShadowSoftness = 0.2
-		Lighting.FogEnd = 1000
-		ExtraTrim.setPostTrim(true, QualityController._postTrimMap)
+	catState = "POUNCE"
+	local dir = Vector3.new(bestRoot.Position.X - currentCatCFrame.Position.X, 0, bestRoot.Position.Z - currentCatCFrame.Position.Z)
+	if dir.Magnitude > 0.1 then
+		local unit = dir.Unit
+		currentCatCFrame = CFrame.lookAt(currentCatCFrame.Position, currentCatCFrame.Position + unit)
+		catVelocity = unit * CONFIG.PounceSpeed
+	end
+
+	broadcast("🐾 Server Cat ne " .. bestRoot.Parent.Name .. " par pounce kiya!")
+
+	task.delay(0.45, function()
+		if catState == "DOWN" then
+			return
+		end
+		for _, plr in ipairs(Players:GetPlayers()) do
+			local char = plr.Character
+			local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if root and hum and (root.Position - currentCatCFrame.Position).Magnitude <= 12 then
+				local push = Vector3.new(root.Position.X - currentCatCFrame.Position.X, 0, root.Position.Z - currentCatCFrame.Position.Z)
+				if push.Magnitude > 0.1 then
+					root.AssemblyLinearVelocity += (push.Unit * 65) + Vector3.new(0, 28, 0)
+				end
+			end
+		end
+		if catState == "POUNCE" then
+			catState = "ROAM"
+		end
 	end)
-
-	if not QualityController._scannedOnce then
-		QualityController._scannedOnce = true
-		local thread = task.spawn(function()
-			local items = Workspace:GetDescendants()
-			for i = 1, #items do
-				local v = items[i]
-				if v:IsA("Trail") or v:IsA("Beam") then
-					v.Enabled = false
-				end
-				if i % 500 == 0 then
-					task.wait()
-				end
-			end
-		end)
-		QualityController._tracker:trackThread(thread, "workspaceBoostScan")
-	end
-
-	if QualityController._tracker:countActive() == 0 then
-		local accum = 0
-		QualityController._tracker:connect(RunService.Heartbeat, "adaptiveGuard", function(dt)
-			accum += dt
-			if accum < 1.0 then return end
-			accum = 0
-			if dt > 0.04 then
-				pcall(function()
-					Lighting.ShadowSoftness = 0.05
-				end)
-			end
-		end)
-	end
 end
 
-KerrHubPerf.Quality = QualityController
-
-local TargetScanner = {}
-
-local rayParams = RaycastParams.new()
-rayParams.FilterType = Enum.RaycastFilterType.Exclude
-rayParams.IgnoreWater = true
-
-local excludeList = {}
-
-local function rebuildExcludeList(character)
-	table.clear(excludeList)
-	if character then
-		excludeList[#excludeList + 1] = character
-	end
-	local ignoreFolder = Workspace:FindFirstChild("Ignore")
-	if ignoreFolder then
-		excludeList[#excludeList + 1] = ignoreFolder
-	end
-	rayParams.FilterDescendantsInstances = excludeList
-end
-
-local function getRoot(character)
-	if not character then return nil end
-	return character:FindFirstChild("HumanoidRootPart") or character:FindFirstChildWhichIsA("BasePart")
-end
-
-local function isValidEnemy(player)
-	if player == LocalPlayer then return false end
-	if LocalPlayer.Team and player.Team and player.Team == LocalPlayer.Team then
-		return false
-	end
+local function getHumAndRoot(player: Player): (Humanoid?, BasePart?)
 	local char = player.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if not hum or hum.Health <= 0 then return false end
-	return getRoot(char) ~= nil
-end
-
-local function hasLineOfSight(origin, targetPos, targetChar)
-	local dir = targetPos - origin
-	local dist = dir.Magnitude
-	if dist <= 0.001 then return true end
-
-	local result = Workspace:Raycast(origin, dir, rayParams)
-	if not result then
-		return true
+	if not char then
+		return nil, nil
 	end
-	return targetChar and result.Instance:IsDescendantOf(targetChar) or false
+	return char:FindFirstChildOfClass("Humanoid"), char:FindFirstChild("HumanoidRootPart") :: BasePart?
 end
 
-function TargetScanner.findClosest(maxRange, requireLos, fovDeg)
-	local myChar = LocalPlayer.Character
-	local myRoot = getRoot(myChar)
-	if not myRoot then return nil, nil end
+nekoEvent.OnServerEvent:Connect(function(player: Player, action: string, value: any)
+	if type(action) ~= "string" then
+		return
+	end
+	local hum, root = getHumAndRoot(player)
+	if not hum or not root then
+		return
+	end
 
-	local origin = myRoot.Position
-	local maxRangeSq = maxRange * maxRange
-	local bestDistSq = maxRangeSq
-	local bestPlayer, bestRoot = nil, nil
+	if action == "SetCatMode" and type(value) == "boolean" then
+		player:SetAttribute("CatMode", value)
+		hum.WalkSpeed = if value then math.max(tonumber(player:GetAttribute("CatSpeed")) or 18, 18) else 16
 
-	rebuildExcludeList(myChar)
+	elseif action == "SetLoaf" and type(value) == "boolean" then
+		player:SetAttribute("CatLoaf", value)
+		hum.WalkSpeed = if value then 0 else (tonumber(player:GetAttribute("CatSpeed")) or 18)
 
-	for _, player in ipairs(Players:GetPlayers()) do
-		if isValidEnemy(player) then
-			local char = player.Character
-			local root = getRoot(char)
-			local pos = root.Position
-			local delta = pos - origin
-			local distSq = delta:Dot(delta)
+	elseif action == "SetSpeed" and type(value) == "number" then
+		local clamped = math.clamp(value, 4, 80)
+		player:SetAttribute("CatSpeed", clamped)
+		if not player:GetAttribute("CatLoaf") then
+			hum.WalkSpeed = clamped
+		end
 
-			if distSq < bestDistSq then
-				if not fovDeg or ExtraTrim.isInFov(origin, pos, fovDeg) then
-					if not requireLos or hasLineOfSight(origin, pos, char) then
-						bestDistSq = distSq
-						bestPlayer = player
-						bestRoot = root
+	elseif action == "SetFollowMode" and type(value) == "string" then
+		if value == "Off" or value == "Nearest" or value == "Self" then
+			player:SetAttribute("FollowWho", value)
+		end
+
+	elseif action == "Pounce" then
+		if onCooldown(player, action) then return end
+		hum.Jump = true
+		root.AssemblyLinearVelocity = (root.CFrame.LookVector * 58) + Vector3.new(0, 34, 0)
+		spawnSwipeArc(root.CFrame, Color3.fromRGB(255, 190, 220))
+
+	elseif action == "Zoomies" then
+		if onCooldown(player, action) then return end
+		local prevSpeed = tonumber(player:GetAttribute("CatSpeed")) or 18
+		hum.WalkSpeed = math.clamp(prevSpeed * 2.1, 30, 95)
+		player:SetAttribute("ZoomiesActive", true)
+		task.delay(4, function()
+			if player.Parent and hum.Parent then
+				player:SetAttribute("ZoomiesActive", false)
+				hum.WalkSpeed = if player:GetAttribute("CatLoaf") then 0 else prevSpeed
+			end
+		end)
+
+	elseif action == "PawSwipe" then
+		if onCooldown(player, action) then return end
+		spawnSwipeArc(root.CFrame, Color3.fromRGB(255, 245, 180))
+		for _, other in ipairs(Players:GetPlayers()) do
+			if other ~= player and other.Character then
+				local oRoot = other.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+				if oRoot and (oRoot.Position - root.Position).Magnitude <= 10 then
+					local dir = Vector3.new(oRoot.Position.X - root.Position.X, 0, oRoot.Position.Z - root.Position.Z)
+					if dir.Magnitude > 0.1 then
+						oRoot.AssemblyLinearVelocity += (dir.Unit * 48) + Vector3.new(0, 18, 0)
 					end
 				end
 			end
 		end
-	end
-
-	return bestPlayer, bestRoot
-end
-
-KerrHubPerf.Scanner = TargetScanner
-
-local MediaGuard = { paused = false }
-
-function MediaGuard.setPaused(paused, snowFrame, snowState, previewState)
-	MediaGuard.paused = paused == true
-
-	if snowFrame then
-		snowFrame.Visible = not MediaGuard.paused
-	end
-	if snowState then
-		snowState.active = not MediaGuard.paused
-	end
-	if previewState then
-		previewState.paused = MediaGuard.paused
-		if not MediaGuard.paused and previewState.forceRefresh then
-			previewState.forceRefresh()
-		end
-	end
-end
-
-KerrHubPerf.MediaGuard = MediaGuard
-
-local Probe = {
-	lastHeap = 0,
-	lastGc = gcinfo(),
-}
-
-function Probe.tick(tag)
-	local ok, heapKB = pcall(function()
-		return Stats:GetTotalMemoryUsageMb() * 1024
-	end)
-	local gcNow = gcinfo()
-	local gcDelta = gcNow - Probe.lastGc
-
-	if gcDelta < -1500 or (ok and Probe.lastHeap > 0 and (heapKB - Probe.lastHeap) > 2048) then
-		warn(string.format("[GC-PROBE:%s] gcDelta=%d KB | heap=%.1f MB", tostring(tag), gcDelta, (heapKB or 0) / 1024))
-	end
-
-	Probe.lastGc = gcNow
-	if ok then
-		Probe.lastHeap = heapKB
-	end
-end
-
-KerrHubPerf.Probe = Probe
-
-local WiredScheduler = {}
-
-function WiredScheduler.start(statusLabel, opts)
-	opts = opts or {}
-	local isBoosted = opts.isBoosted == true
-	local maxRange = opts.maxRange or 120
-	local requireLos = (opts.requireLos ~= false)
-	local fovDeg = opts.fovDeg
-	local enableProbe = opts.enableProbe == true
-
-	local combatInterval = isBoosted and 0.20 or 0.08
-	local uiInterval = isBoosted and 0.50 or 0.20
-
-	local combatAccum = 0
-	local uiAccum = 0
-	local lastStatusText = ""
-
-	local currentTargetPlayer = nil
-	local currentTargetRoot = nil
-
-	local tracker = ConnTracker.new("WiredScheduler")
-
-	tracker:connect(RunService.Heartbeat, "combatUiTick", function(dt)
-		combatAccum += dt
-		uiAccum += dt
-
-		if combatAccum >= combatInterval then
-			combatAccum = 0
-			local player, root = TargetScanner.findClosest(maxRange, requireLos, fovDeg)
-			currentTargetPlayer = player
-			currentTargetRoot = root
-
-			if opts.onTargetChanged then
-				opts.onTargetChanged(player, root)
-			end
-			if enableProbe then
-				Probe.tick("combat")
+		if catState ~= "DOWN" and (root.Position - currentCatCFrame.Position).Magnitude <= 14 then
+			catHp = math.max(0, catHp - 25)
+			broadcast("💥 " .. player.Name .. " ne Server Cat ko hit kiya! HP: " .. tostring(catHp))
+			if catHp <= 0 then
+				triggerCatDown("KO by " .. player.Name, CONFIG.CatDownDuration)
 			end
 		end
 
-		if uiAccum >= uiInterval then
-			uiAccum = 0
-			local nextText = currentTargetPlayer and ("Target: " .. currentTargetPlayer.Name) or "Idle"
-			if statusLabel and nextText ~= lastStatusText then
-				lastStatusText = nextText
-				statusLabel.Text = nextText
+	elseif action == "ChaseTail" then
+		if onCooldown(player, action) then return end
+		player:SetAttribute("ChasingTail", true)
+		task.delay(2.2, function()
+			if player.Parent then
+				player:SetAttribute("ChasingTail", false)
 			end
+		end)
+
+	elseif action == "CatDown" then
+		if not isAdmin(player) or onCooldown(player, action) then return end
+		triggerCatDown("Admin", CONFIG.CatDownDuration)
+
+	elseif action == "CatRevive" then
+		if not isAdmin(player) or onCooldown(player, action) then return end
+		reviveCat()
+	end
+end)
+
+Players.PlayerAdded:Connect(function(player: Player)
+	player:SetAttribute("CatMode", false)
+	player:SetAttribute("CatLoaf", false)
+	player:SetAttribute("CatSpeed", 18)
+	player:SetAttribute("FollowWho", "Off")
+	player:SetAttribute("ChasingTail", false)
+
+	player.CharacterAdded:Connect(function(char)
+		local hum = char:WaitForChild("Humanoid", 5) :: Humanoid?
+		if hum then
+			hum.WalkSpeed = tonumber(player:GetAttribute("CatSpeed")) or 18
 		end
 	end)
 
-	local function setBoosted(enabled)
-		isBoosted = enabled == true
-		combatInterval = isBoosted and 0.20 or 0.08
-		uiInterval = isBoosted and 0.50 or 0.20
-
-		QualityController.apply(isBoosted and "balanced" or "restore")
-		MediaGuard.setPaused(isBoosted, opts.snowFrame, opts.snowState, opts.previewState)
-
-		if opts.onBoostChanged then
-			opts.onBoostChanged(isBoosted)
+	player.Chatted:Connect(function(msg)
+		if not isAdmin(player) then return end
+		local cmd = string.lower(string.split(msg, " ")[1] or "")
+		if cmd == "/catdown" then
+			triggerCatDown("Chat", CONFIG.CatDownDuration)
+		elseif cmd == "/catrevive" then
+			reviveCat()
+		elseif cmd == "/pounce" then
+			pounceNearestPlayer()
+		elseif cmd == "/catstop" then
+			autoEnabled = not autoEnabled
+			broadcast(autoEnabled and "🐱 Auto Cat Loop ON" or "🛑 Auto Cat Loop OFF")
 		end
+	end)
+end)
+
+RunService.Heartbeat:Connect(function(dt: number)
+	if catState == "DOWN" then
+		if os.clock() >= catDownUntil then
+			reviveCat()
+		end
+		updateCatRig(dt)
+		return
 	end
 
-	if isBoosted then
-		setBoosted(true)
-	end
+	local pos = currentCatCFrame.Position
+	local targetPos = pos
 
-	return {
-		AutoCopiedDiscord = autoCopied,
-		Tracker = tracker,
-		SetBoosted = setBoosted,
-		IsBoosted = function()
-			return isBoosted
-		end,
-		GetTarget = function()
-			return currentTargetPlayer, currentTargetRoot
-		end,
-		Disconnect = function()
-			tracker:cleanup()
-			if opts.previewState then
-				opts.previewState.running = false
-			end
-			QualityController.apply("restore")
-		end,
-	}
-end
-
-KerrHubPerf.Scheduler = WiredScheduler
-
-function KerrHubPerf.StartPreviewLoop(previewState, tracker)
-	previewState.running = true
-	previewState.paused = previewState.paused or false
-
-	local thread = task.spawn(function()
-		while previewState.running do
-			local canRun = ExtraTrim.shouldRunPreview(
-				previewState,
-				previewState.isHubOpen,
-				previewState.isImageTabActive
-			)
-			if not canRun then
-				task.wait(0.5)
-			else
-				if previewState.drawFromUrl then
-					pcall(previewState.drawFromUrl)
+	if catState == "POUNCE" then
+		targetPos = pos + (catVelocity * dt)
+		catVelocity = catVelocity:Lerp(Vector3.zero, math.clamp(dt * 4, 0, 1))
+	else
+		local nearest: BasePart? = nil
+		local best = 180
+		for _, plr in ipairs(Players:GetPlayers()) do
+			local root = plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if root then
+				local d = (root.Position - pos).Magnitude
+				if d < best then
+					best = d
+					nearest = root
 				end
-				task.wait(2.0)
 			end
 		end
-	end)
 
-	if tracker then
-		tracker:trackThread(thread, "previewLoop")
+		if nearest then
+			local dir = Vector3.new(nearest.Position.X - pos.X, 0, nearest.Position.Z - pos.Z)
+			if dir.Magnitude > 5 then
+				targetPos = pos + (dir.Unit * CONFIG.RoamSpeed * dt)
+				currentCatCFrame = CFrame.lookAt(
+					Vector3.new(targetPos.X, getBaseplateTopY() + 2.1, targetPos.Z),
+					Vector3.new(nearest.Position.X, getBaseplateTopY() + 2.1, nearest.Position.Z)
+				)
+			end
+		else
+			local angle = os.clock() * 0.4
+			local orbit = Vector3.new(math.cos(angle) * 24, 0, math.sin(angle) * 24)
+			currentCatCFrame = CFrame.lookAt(
+				Vector3.new(orbit.X, getBaseplateTopY() + 2.1, orbit.Z),
+				Vector3.new(0, getBaseplateTopY() + 2.1, 0)
+			)
+		end
 	end
 
-	return thread
-end
+	local bp = getBaseplate()
+	if bp then
+		local maxX = bp.Size.X * 0.45
+		local maxZ = bp.Size.Z * 0.45
+		local clampedX = math.clamp(targetPos.X, bp.Position.X - maxX, bp.Position.X + maxX)
+		local clampedZ = math.clamp(targetPos.Z, bp.Position.Z - maxZ, bp.Position.Z + maxZ)
+		local _, yaw, _ = currentCatCFrame:ToEulerAnglesYXZ()
+		currentCatCFrame = CFrame.new(clampedX, getBaseplateTopY() + 2.1, clampedZ) * CFrame.Angles(0, yaw, 0)
+	end
 
-return KerrHubPerf
+	updateCatRig(dt)
+end)
+
+task.spawn(function()
+	broadcast("🐱 Complete Server Cat online!")
+	while true do
+		task.wait(CONFIG.AutoEventInterval)
+		if autoEnabled and #Players:GetPlayers() > 0 and catState ~= "DOWN" then
+			if math.random(1, 2) == 1 then
+				pounceNearestPlayer()
+			else
+				catHp = math.max(0, catHp - 35)
+				broadcast("💥 Server Cat HP: " .. tostring(catHp))
+				if catHp <= 0 then
+					triggerCatDown("Exhausted", CONFIG.CatDownDuration)
+				end
+			end
+		end
+	end
+end)
