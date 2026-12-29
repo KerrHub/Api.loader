@@ -4,6 +4,8 @@ local TweenService = game:GetService("TweenService")
 local TeleportService = game:GetService("TeleportService")
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
 
 local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui")
@@ -69,7 +71,7 @@ local title = make("TextLabel", {
 	TextSize = 18,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	TextColor3 = theme.text,
-	Text = "KERR HUB",
+	Text = "KERR HUB x EVIL 🪐 ",
 }, frame)
 
 local discordButton = make("TextButton", {
@@ -761,7 +763,7 @@ table.insert(page3, page3Button4)
 
 -- Bind once and gate with plainOn instead of stacking Touched connections inside a loop
 local plainOn = false
-local plainButton = makeButton("Automatic press button: OFF", 240, theme.red)
+local plainButton = makeButton("Automatic press button: OFF", 304, theme.red)
 table.insert(page1, plainButton)
 
 task.spawn(function()
@@ -807,5 +809,220 @@ page2NewButton.MouseButton1Click:Connect(function()
 	end
 end)
 table.insert(page2, page2NewButton)
+
+-- Invisibility (Ghost) module — v1.6 integrated into KERR HUB
+local INVIS_VERSION = 1.6
+local invisButton = makeButton("Invisibility: OFF", 240, theme.red)
+table.insert(page1, invisButton)
+
+local invisOn = false
+local isBusy = false
+local savedPartTrans = {}
+local savedDecalTrans = {}
+local seatWatcherConn
+local charAddedConn
+local keybindConn
+
+local function syncInvisButton()
+	invisButton.Text = invisOn and "Invisibility: ON" or "Invisibility: OFF"
+	invisButton.BackgroundColor3 = invisOn and theme.green or theme.red
+end
+
+local function clearSavedVisuals()
+	table.clear(savedPartTrans)
+	table.clear(savedDecalTrans)
+end
+
+local function captureVisuals(char)
+	clearSavedVisuals()
+	for _, desc in ipairs(char:GetDescendants()) do
+		if desc:IsA("BasePart") and desc.Name ~= "HumanoidRootPart" then
+			savedPartTrans[desc] = desc.Transparency
+		elseif desc:IsA("Decal") or desc:IsA("Texture") then
+			savedDecalTrans[desc] = desc.Transparency
+		end
+	end
+end
+
+local function applyGhostVisuals(char, ghostAlpha)
+	for _, desc in ipairs(char:GetDescendants()) do
+		if desc:IsA("BasePart") and desc.Name ~= "HumanoidRootPart" then
+			if savedPartTrans[desc] == nil then
+				savedPartTrans[desc] = desc.Transparency
+			end
+			if savedPartTrans[desc] < 1 then
+				desc.Transparency = math.max(savedPartTrans[desc], ghostAlpha or 0.55)
+			end
+		elseif desc:IsA("Decal") or desc:IsA("Texture") then
+			if savedDecalTrans[desc] == nil then
+				savedDecalTrans[desc] = desc.Transparency
+			end
+			if savedDecalTrans[desc] < 1 then
+				desc.Transparency = 1
+			end
+		end
+	end
+end
+
+local function restoreVisuals(char)
+	for part, orig in pairs(savedPartTrans) do
+		if part and part.Parent then
+			pcall(function()
+				part.Transparency = orig
+			end)
+		end
+	end
+	for decal, orig in pairs(savedDecalTrans) do
+		if decal and decal.Parent then
+			pcall(function()
+				decal.Transparency = orig
+			end)
+		end
+	end
+	clearSavedVisuals()
+	if char then
+		for _, p in ipairs(char:GetDescendants()) do
+			if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" and p.Transparency == 0.55 then
+				p.Transparency = 0
+			end
+		end
+	end
+end
+
+local function destroySeat()
+	if seatWatcherConn then
+		pcall(function()
+			seatWatcherConn:Disconnect()
+		end)
+		seatWatcherConn = nil
+	end
+	local seat = workspace:FindFirstChild("invischair")
+	if seat then
+		pcall(function()
+			seat:Destroy()
+		end)
+	end
+end
+
+local function setInvisibility(targetState)
+	if isBusy then
+		return
+	end
+	if targetState == invisOn then
+		return
+	end
+
+	local char = localPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local torso = char and (char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso"))
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not char or not root or not torso or not hum then
+		return
+	end
+
+	isBusy = true
+	invisOn = targetState
+	syncInvisButton()
+
+	if invisOn then
+		captureVisuals(char)
+		applyGhostVisuals(char, 0.55)
+
+		local savedPos = root.CFrame
+		local wasSit = hum.Sit
+
+		local ok = pcall(function()
+			root.CFrame = CFrame.new(-25.95, 84, 3537.55)
+		end)
+		if not ok then
+			char:MoveTo(Vector3.new(-25.95, 84, 3537.55))
+		end
+
+		task.wait(0.15)
+		destroySeat()
+
+		local Seat = Instance.new("Seat")
+		Seat.Anchored = false
+		Seat.CanCollide = false
+		Seat.Name = "invischair"
+		Seat.Transparency = 1
+		Seat.CFrame = CFrame.new(-25.95, 84, 3537.55)
+		Seat.Parent = workspace
+
+		local Weld = Instance.new("Weld")
+		Weld.Part0 = Seat
+		Weld.Part1 = torso
+		Weld.Parent = Seat
+
+		Seat.CFrame = savedPos
+		hum.Sit = wasSit
+
+		seatWatcherConn = RunService.Heartbeat:Connect(function()
+			if not invisOn then
+				return
+			end
+			local curChar = localPlayer.Character
+			local curTorso = curChar and (curChar:FindFirstChild("Torso") or curChar:FindFirstChild("UpperTorso"))
+			local curSeat = workspace:FindFirstChild("invischair")
+			if not curChar or not curTorso or not curSeat then
+				invisOn = false
+				syncInvisButton()
+				destroySeat()
+				if curChar then
+					restoreVisuals(curChar)
+				end
+				return
+			end
+			local curWeld = curSeat:FindFirstChildOfClass("Weld")
+			if not curWeld or not curWeld.Part1 or curWeld.Part1.Parent ~= curChar then
+				pcall(function()
+					curWeld = curWeld or Instance.new("Weld")
+					curWeld.Part0 = curSeat
+					curWeld.Part1 = curTorso
+					curWeld.Parent = curSeat
+				end)
+			end
+			applyGhostVisuals(curChar, 0.55)
+		end)
+	else
+		destroySeat()
+		restoreVisuals(char)
+	end
+
+	isBusy = false
+end
+
+local function toggleInvis()
+	setInvisibility(not invisOn)
+end
+
+if not _G.InvisGhostInvisLoaded or _G.InvisGhostInvisLoaded < INVIS_VERSION then
+	_G.InvisGhostInvisLoaded = INVIS_VERSION
+end
+
+charAddedConn = localPlayer.CharacterAdded:Connect(function(newChar)
+	destroySeat()
+	clearSavedVisuals()
+	if invisOn then
+		invisOn = false
+		syncInvisButton()
+		task.wait(0.3)
+		if newChar and newChar.Parent then
+			setInvisibility(true)
+		end
+	end
+end)
+
+keybindConn = UIS.InputBegan:Connect(function(input, gpe)
+	if gpe then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.Z then
+		toggleInvis()
+	end
+end)
+
+_G.ToggleInvisGhost = toggleInvis
+invisButton.MouseButton1Click:Connect(toggleInvis)
 
 showPage()
