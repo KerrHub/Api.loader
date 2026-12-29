@@ -1,4 +1,4 @@
--- Kerr hub Black & White Aesthetic UI Design + Troll is a Pinning Tower 2 Script (Upgraded)
+-- Kerr hub Black & White Aesthetic UI Design + Troll is a Pinning Tower 2 Script (Responsive Fix)
 print("GUI script started")
 
 local Players = game:GetService("Players")
@@ -21,7 +21,6 @@ local Config = {
 	BackgroundTransparency = 0.72,
 }
 
--- Safe folder creation helper
 local function ensureHubFolder()
 	if typeof(makefolder) == "function" then
 		pcall(function()
@@ -34,7 +33,6 @@ end
 
 ensureHubFolder()
 
--- Resolve image URL to a custom asset when supported
 local function resolveImageUrl(url, fileName)
 	if not url or url == "" then
 		return ""
@@ -56,7 +54,6 @@ end
 local ResolvedBrandLogo = resolveImageUrl(Config.LogoUrl, "kerr_hub_logo.jpeg")
 local ResolvedBackground = resolveImageUrl(Config.BackgroundUrl, "kerr_hub_bg.jpeg")
 
--- Safe GUI parent helper
 local function getGuiParent()
 	if typeof(gethui) == "function" then
 		local ok, hui = pcall(gethui)
@@ -73,7 +70,6 @@ local function getGuiParent()
 	return LocalPlayer:WaitForChild("PlayerGui")
 end
 
--- Remove previous instance if re-executed
 local parentGui = getGuiParent()
 local existing = parentGui:FindFirstChild("KerrHubUI")
 if existing then
@@ -87,19 +83,36 @@ ScreenGui.IgnoreGuiInset = true
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.Parent = parentGui
 
--- Main Window (Obsidian & Crisp Ivory Aesthetic - Expanded Panel Size)
 local PANEL_WIDTH = 960
 local PANEL_HEIGHT = 560
 
 local MainFrame = Instance.new("Frame")
 MainFrame.Name = "MainFrame"
 MainFrame.Size = UDim2.fromOffset(PANEL_WIDTH, PANEL_HEIGHT)
-MainFrame.Position = UDim2.new(0.5, -math.floor(PANEL_WIDTH / 2), 0.5, -math.floor(PANEL_HEIGHT / 2))
+MainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+MainFrame.Position = UDim2.fromScale(0.5, 0.5)
 MainFrame.BackgroundColor3 = Color3.fromRGB(10, 10, 12)
 MainFrame.BorderSizePixel = 0
 MainFrame.ClipsDescendants = true
 MainFrame.Active = true
+MainFrame.ZIndex = 2
 MainFrame.Parent = ScreenGui
+
+local MainScale = Instance.new("UIScale")
+MainScale.Parent = MainFrame
+
+local function updateResponsiveScale()
+	local camera = workspace.CurrentCamera
+	local vp = camera and camera.ViewportSize or Vector2.new(1280, 720)
+	local scaleX = (vp.X * 0.92) / PANEL_WIDTH
+	local scaleY = (vp.Y * 0.86) / PANEL_HEIGHT
+	MainScale.Scale = math.clamp(math.min(scaleX, scaleY, 1), 0.42, 1)
+end
+
+updateResponsiveScale()
+if workspace.CurrentCamera then
+	workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateResponsiveScale)
+end
 
 local MainCorner = Instance.new("UICorner")
 MainCorner.CornerRadius = UDim.new(0, 14)
@@ -111,7 +124,6 @@ MainStroke.Transparency = 0.84
 MainStroke.Thickness = 1
 MainStroke.Parent = MainFrame
 
--- Custom Background Layer
 local BackgroundImage = Instance.new("ImageLabel")
 BackgroundImage.Name = "BackgroundImage"
 BackgroundImage.Size = UDim2.fromScale(1, 1)
@@ -142,7 +154,7 @@ local TintCorner = Instance.new("UICorner")
 TintCorner.CornerRadius = UDim.new(0, 14)
 TintCorner.Parent = BackgroundTint
 
--- Top Minimalist Header Bar
+-- Top Header Bar
 local TopBar = Instance.new("Frame")
 TopBar.Name = "TopBar"
 TopBar.Size = UDim2.new(1, 0, 0, 62)
@@ -150,7 +162,7 @@ TopBar.Position = UDim2.fromOffset(0, 0)
 TopBar.BackgroundColor3 = Color3.fromRGB(16, 16, 19)
 TopBar.BackgroundTransparency = 0.25
 TopBar.BorderSizePixel = 0
-TopBar.ZIndex = 3
+TopBar.ZIndex = 6
 TopBar.Parent = MainFrame
 
 local TopDivider = Instance.new("Frame")
@@ -160,8 +172,8 @@ TopDivider.Position = UDim2.new(0, 0, 1, -1)
 TopDivider.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 TopDivider.BackgroundTransparency = 0.88
 TopDivider.BorderSizePixel = 0
-TopDivider.ZIndex = 4
-TopBar.Parent = MainFrame
+TopDivider.ZIndex = 7
+TopDivider.Parent = TopBar
 
 local BrandLogo = Instance.new("ImageLabel")
 BrandLogo.Name = "BrandLogo"
@@ -171,7 +183,7 @@ BrandLogo.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 BrandLogo.BorderSizePixel = 0
 BrandLogo.Image = ResolvedBrandLogo
 BrandLogo.ScaleType = Enum.ScaleType.Crop
-BrandLogo.ZIndex = 4
+BrandLogo.ZIndex = 7
 BrandLogo.Parent = TopBar
 
 local BrandLogoCorner = Instance.new("UICorner")
@@ -186,7 +198,7 @@ BrandLogoStroke.Parent = BrandLogo
 
 local TitleLabel = Instance.new("TextLabel")
 TitleLabel.Name = "TitleLabel"
-TitleLabel.Size = UDim2.fromOffset(360, 22)
+TitleLabel.Size = UDim2.fromOffset(420, 22)
 TitleLabel.Position = UDim2.fromOffset(64, 11)
 TitleLabel.BackgroundTransparency = 1
 TitleLabel.Text = string.upper(Config.HubName) .. " | TROLL IS A PINNING TOWER 2"
@@ -194,7 +206,7 @@ TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
 TitleLabel.TextSize = 15
 TitleLabel.Font = Enum.Font.GothamBold
 TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-TitleLabel.ZIndex = 4
+TitleLabel.ZIndex = 7
 TitleLabel.Parent = TopBar
 
 local SubtitleLabel = Instance.new("TextLabel")
@@ -207,10 +219,9 @@ SubtitleLabel.TextColor3 = Color3.fromRGB(165, 165, 172)
 SubtitleLabel.TextSize = 10
 SubtitleLabel.Font = Enum.Font.GothamMedium
 SubtitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-SubtitleLabel.ZIndex = 4
+SubtitleLabel.ZIndex = 7
 SubtitleLabel.Parent = TopBar
 
--- Small Live Search Bar in Top-Right Corner (Left of Close Button)
 local SearchBox = Instance.new("TextBox")
 SearchBox.Name = "SearchBox"
 SearchBox.Size = UDim2.fromOffset(190, 32)
@@ -226,7 +237,7 @@ SearchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
 SearchBox.TextSize = 11
 SearchBox.Font = Enum.Font.GothamMedium
 SearchBox.TextXAlignment = Enum.TextXAlignment.Left
-SearchBox.ZIndex = 5
+SearchBox.ZIndex = 8
 SearchBox.Parent = TopBar
 
 local SearchCorner = Instance.new("UICorner")
@@ -244,7 +255,6 @@ SearchPadding.PaddingLeft = UDim.new(0, 10)
 SearchPadding.PaddingRight = UDim.new(0, 10)
 SearchPadding.Parent = SearchBox
 
--- Close ("X") Button in Top Header
 local CloseButton = Instance.new("TextButton")
 CloseButton.Name = "CloseButton"
 CloseButton.Size = UDim2.fromOffset(32, 32)
@@ -257,7 +267,7 @@ CloseButton.TextColor3 = Color3.fromRGB(255, 255, 255)
 CloseButton.TextSize = 13
 CloseButton.Font = Enum.Font.GothamBold
 CloseButton.AutoButtonColor = true
-CloseButton.ZIndex = 5
+CloseButton.ZIndex = 8
 CloseButton.Parent = TopBar
 
 local CloseCorner = Instance.new("UICorner")
@@ -270,15 +280,15 @@ CloseStroke.Transparency = 0.72
 CloseStroke.Thickness = 1
 CloseStroke.Parent = CloseButton
 
--- Left Slim Monochrome Rail
+-- Left Rail
 local Rail = Instance.new("Frame")
 Rail.Name = "Rail"
-Rail.Size = UDim2.new(0, 168, 1, -63)
+Rail.Size = UDim2.new(0, 185, 1, -63)
 Rail.Position = UDim2.fromOffset(0, 63)
 Rail.BackgroundColor3 = Color3.fromRGB(14, 14, 17)
-Rail.BackgroundTransparency = 0.32
+Rail.BackgroundTransparency = 0.18
 Rail.BorderSizePixel = 0
-Rail.ZIndex = 3
+Rail.ZIndex = 6
 Rail.Parent = MainFrame
 
 local RailDivider = Instance.new("Frame")
@@ -288,7 +298,7 @@ RailDivider.Position = UDim2.new(1, -1, 0, 0)
 RailDivider.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 RailDivider.BackgroundTransparency = 0.88
 RailDivider.BorderSizePixel = 0
-RailDivider.ZIndex = 4
+RailDivider.ZIndex = 7
 Rail.Parent = Rail
 
 local NavTitle = Instance.new("TextLabel")
@@ -301,7 +311,7 @@ NavTitle.TextColor3 = Color3.fromRGB(130, 130, 138)
 NavTitle.TextSize = 10
 NavTitle.Font = Enum.Font.GothamBold
 NavTitle.TextXAlignment = Enum.TextXAlignment.Left
-NavTitle.ZIndex = 4
+NavTitle.ZIndex = 7
 NavTitle.Parent = Rail
 
 local FooterInfo = Instance.new("TextLabel")
@@ -314,20 +324,20 @@ FooterInfo.TextColor3 = Color3.fromRGB(145, 145, 152)
 FooterInfo.TextSize = 10
 FooterInfo.Font = Enum.Font.GothamMedium
 FooterInfo.TextXAlignment = Enum.TextXAlignment.Left
-FooterInfo.ZIndex = 4
+FooterInfo.ZIndex = 7
 FooterInfo.Parent = Rail
 
--- Main Workspace Canvas
+-- Content Area
 local ContentArea = Instance.new("ScrollingFrame")
 ContentArea.Name = "ContentArea"
-ContentArea.Size = UDim2.new(1, -186, 1, -79)
-ContentArea.Position = UDim2.fromOffset(178, 71)
+ContentArea.Size = UDim2.new(1, -204, 1, -79)
+ContentArea.Position = UDim2.fromOffset(196, 71)
 ContentArea.BackgroundTransparency = 1
-ContentArea.ScrollBarThickness = 3
+ContentArea.ScrollBarThickness = 4
 ContentArea.ScrollBarImageColor3 = Color3.fromRGB(255, 255, 255)
 ContentArea.CanvasSize = UDim2.new(0, 0, 0, 0)
 ContentArea.AutomaticCanvasSize = Enum.AutomaticSize.Y
-ContentArea.ZIndex = 3
+ContentArea.ZIndex = 6
 ContentArea.Parent = MainFrame
 
 local ContentLayout = Instance.new("UIListLayout")
@@ -340,27 +350,26 @@ ContentPadding.PaddingRight = UDim.new(0, 10)
 ContentPadding.PaddingBottom = UDim.new(0, 14)
 ContentPadding.Parent = ContentArea
 
--- Live Status Banner
 local StatusLabel = Instance.new("TextLabel")
 StatusLabel.Name = "StatusBar"
-StatusLabel.Size = UDim2.new(1, 0, 0, 32)
-StatusLabel.BackgroundColor3 = Color3.fromRGB(18, 18, 22)
-StatusLabel.BackgroundTransparency = 0.25
+StatusLabel.Size = UDim2.new(1, 0, 0, 34)
+StatusLabel.BackgroundColor3 = Color3.fromRGB(20, 20, 26)
+StatusLabel.BackgroundTransparency = 0.1
 StatusLabel.BorderSizePixel = 0
-StatusLabel.Font = Enum.Font.GothamMedium
+StatusLabel.Font = Enum.Font.GothamBold
 StatusLabel.TextSize = 12
-StatusLabel.TextColor3 = Color3.fromRGB(210, 210, 218)
+StatusLabel.TextColor3 = Color3.fromRGB(235, 235, 242)
 StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
 StatusLabel.Text = "  STATUS: READY | BURSTS: 0 | ROOT: SYNCING"
 StatusLabel.LayoutOrder = 0
-StatusLabel.ZIndex = 4
+StatusLabel.ZIndex = 7
 StatusLabel.Parent = ContentArea
 
 local StatusCorner = Instance.new("UICorner")
 StatusCorner.CornerRadius = UDim.new(0, 8)
 StatusCorner.Parent = StatusLabel
 
--- Tab Navigation (Preserves Page 1, Page 2, Page 3 inside KerrHubUI)
+-- Tab Navigation
 local currentPage = 1
 local navButtons = {}
 local pageFrames = {}
@@ -372,8 +381,8 @@ local function setPage(pageNum)
 	end
 	for idx, nav in pairs(navButtons) do
 		local active = (idx == pageNum)
-		nav.BackgroundColor3 = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(22, 22, 26)
-		nav.TextColor3 = active and Color3.fromRGB(10, 10, 12) or Color3.fromRGB(220, 220, 226)
+		nav.BackgroundColor3 = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(28, 28, 34)
+		nav.TextColor3 = active and Color3.fromRGB(10, 10, 12) or Color3.fromRGB(235, 235, 242)
 		local ind = nav:FindFirstChild("ActiveIndicator")
 		if ind then
 			ind.Visible = active
@@ -384,7 +393,7 @@ end
 local function makeNavTab(pageNum, labelText, yPos)
 	local btn = Instance.new("TextButton")
 	btn.Name = "Nav_" .. tostring(pageNum)
-	btn.Size = UDim2.new(1, -20, 0, 36)
+	btn.Size = UDim2.new(1, -20, 0, 38)
 	btn.Position = UDim2.fromOffset(10, yPos)
 	btn.BorderSizePixel = 0
 	btn.Text = "   " .. labelText
@@ -392,7 +401,7 @@ local function makeNavTab(pageNum, labelText, yPos)
 	btn.Font = Enum.Font.GothamBold
 	btn.TextXAlignment = Enum.TextXAlignment.Left
 	btn.AutoButtonColor = false
-	btn.ZIndex = 4
+	btn.ZIndex = 7
 	btn.Parent = Rail
 
 	local corner = Instance.new("UICorner")
@@ -402,10 +411,10 @@ local function makeNavTab(pageNum, labelText, yPos)
 	local ind = Instance.new("Frame")
 	ind.Name = "ActiveIndicator"
 	ind.Size = UDim2.fromOffset(4, 16)
-	ind.Position = UDim2.fromOffset(8, 10)
+	ind.Position = UDim2.fromOffset(8, 11)
 	ind.BackgroundColor3 = Color3.fromRGB(10, 10, 12)
 	ind.BorderSizePixel = 0
-	ind.ZIndex = 5
+	ind.ZIndex = 8
 	ind.Parent = btn
 
 	local indCorner = Instance.new("UICorner")
@@ -419,6 +428,7 @@ local function makeNavTab(pageNum, labelText, yPos)
 	pFrame.BackgroundTransparency = 1
 	pFrame.BorderSizePixel = 0
 	pFrame.LayoutOrder = pageNum
+	pFrame.ZIndex = 6
 	pFrame.Parent = ContentArea
 
 	local pLayout = Instance.new("UIListLayout")
@@ -436,17 +446,15 @@ local function makeNavTab(pageNum, labelText, yPos)
 	return pFrame
 end
 
-local page1Frame = makeNavTab(1, "MAIN", 40)
-local page2Frame = makeNavTab(2, "CHAIN & LOOP", 84)
-local page3Frame = makeNavTab(3, "TELEPORTS", 128)
+local page1Frame = makeNavTab(1, "MAIN (6)", 40)
+local page2Frame = makeNavTab(2, "CHAIN & LOOP (5)", 86)
+local page3Frame = makeNavTab(3, "TELEPORTS (4)", 132)
 
--- Live search filtering helper for elements inside ContentArea
 local function matchesSearchQuery(instanceObj, queryLower)
 	if queryLower == "" then
 		return true
 	end
-	local nameLower = string.lower(instanceObj.Name)
-	if string.find(nameLower, queryLower, 1, true) then
+	if string.find(string.lower(instanceObj.Name), queryLower, 1, true) then
 		return true
 	end
 	if instanceObj:IsA("TextLabel") or instanceObj:IsA("TextButton") or instanceObj:IsA("TextBox") then
@@ -501,15 +509,14 @@ end)
 
 SearchBox:GetPropertyChangedSignal("Text"):Connect(filterContentElements)
 
--- Kerr Hub B&W Styled Button Builder
 local orderCounter = 0
 local function makeHubButton(parentPage, text, accentColor, lightText)
 	orderCounter += 1
 	local button = Instance.new("TextButton")
 	button.Name = "Btn_" .. tostring(orderCounter)
-	button.Size = UDim2.new(1, 0, 0, 48)
-	button.BackgroundColor3 = accentColor or Color3.fromRGB(22, 22, 26)
-	button.BackgroundTransparency = 0.08
+	button.Size = UDim2.new(1, 0, 0, 50)
+	button.BackgroundColor3 = accentColor or Color3.fromRGB(26, 26, 32)
+	button.BackgroundTransparency = 0.05
 	button.BorderSizePixel = 0
 	button.AutoButtonColor = false
 	button.Font = Enum.Font.GothamBold
@@ -517,7 +524,7 @@ local function makeHubButton(parentPage, text, accentColor, lightText)
 	button.TextColor3 = lightText and Color3.fromRGB(10, 10, 12) or Color3.fromRGB(255, 255, 255)
 	button.Text = text
 	button.LayoutOrder = orderCounter
-	button.ZIndex = 4
+	button.ZIndex = 7
 	button.Parent = parentPage
 
 	local corner = Instance.new("UICorner")
@@ -526,7 +533,7 @@ local function makeHubButton(parentPage, text, accentColor, lightText)
 
 	local stroke = Instance.new("UIStroke")
 	stroke.Color = Color3.fromRGB(255, 255, 255)
-	stroke.Transparency = 0.72
+	stroke.Transparency = 0.65
 	stroke.Thickness = 1
 	stroke.Parent = button
 
@@ -545,12 +552,11 @@ local function makeHubButton(parentPage, text, accentColor, lightText)
 	return button
 end
 
--- Colors (kept for toggle/status states)
-local blue = Color3.fromRGB(26, 46, 78)
-local green = Color3.fromRGB(24, 68, 48)
-local red = Color3.fromRGB(78, 22, 34)
+local blue = Color3.fromRGB(28, 56, 98)
+local green = Color3.fromRGB(26, 82, 56)
+local red = Color3.fromRGB(96, 26, 40)
 
--- Root & Touch Helpers (Respawn-safe)
+-- Root & Touch Helpers
 local cachedRoot = nil
 local burstCount = 0
 local turboBurst = true
@@ -614,7 +620,7 @@ end)
 refreshRoot()
 
 -- ================= PAGE 1: MAIN =================
-local DELAY = 0.1 -- seconds to wait between loop runs
+local DELAY = 0.1
 local loop = nil
 
 local function runScript()
@@ -629,8 +635,7 @@ local function runScript()
 		workspace:FindFirstChild("Gudock"),
 		trollPart1Children[47],
 		trollPart1 and trollPart1:FindFirstChild("\236\130\172\235\157\188\236\167\128\235\138\148 \237\140\140\237\138\184"),
-		trollPart1Children[24],
-		trollPart1Children[2],
+		trollPart1Children[24], trollPart1Children[2],
 		trollPart1Children[45], trollPart1Children[44], trollPart1Children[43], trollPart1Children[42],
 		trollPart1Children[41], trollPart1Children[40], trollPart1Children[39], trollPart1Children[38],
 		trollPart1Children[37], trollPart1Children[36], trollPart1Children[35], trollPart1Children[34],
@@ -691,7 +696,7 @@ loopButton.MouseButton1Click:Connect(function()
 	end
 end)
 
-local hopButton = makeHubButton(page1Frame, "🌐 Server hop", Color3.fromRGB(44, 34, 68), false)
+local hopButton = makeHubButton(page1Frame, "🌐 Server hop", Color3.fromRGB(54, 40, 86), false)
 local hopping = false
 hopButton.MouseButton1Click:Connect(function()
 	if hopping then return end
@@ -726,7 +731,7 @@ hopButton.MouseButton1Click:Connect(function()
 		updateStatus("NO SERVER")
 	end
 
-	task.wait(5) -- if you're still here, let you try again
+	task.wait(5)
 	hopButton.Text = "🌐 Server hop"
 	hopping = false
 end)
@@ -752,9 +757,7 @@ local function plainScript()
 end
 
 local plainButton = makeHubButton(page1Frame, "Automatic press button: OFF", red, false)
-local function offScript()
-	-- put code here if something needs to be switched off
-end
+local function offScript() end
 
 plainButton.MouseButton1Click:Connect(function()
 	plainOn = not plainOn
@@ -774,6 +777,19 @@ plainButton.MouseButton1Click:Connect(function()
 			plainLoop = nil
 		end
 		offScript()
+	end
+end)
+
+local discordButton = makeHubButton(page1Frame, "📋 Copy Discord Invite (QxRKp9wNeE)", Color3.fromRGB(36, 36, 46), false)
+discordButton.MouseButton1Click:Connect(function()
+	if typeof(setclipboard) == "function" then
+		pcall(setclipboard, "https://discord.gg/QxRKp9wNeE")
+		discordButton.Text = "✅ Copied Discord Invite"
+		task.delay(2, function()
+			if discordButton and discordButton.Parent then
+				discordButton.Text = "📋 Copy Discord Invite (QxRKp9wNeE)"
+			end
+		end)
 	end
 end)
 
@@ -812,7 +828,7 @@ local function onAllTouched(hit)
 	allBusy = true
 	print("All blocks trigger fired")
 	task.spawn(allBlocksScript)
-	task.wait(2.5) -- cooldown
+	task.wait(2.5)
 	allBusy = false
 end
 
@@ -875,7 +891,6 @@ end
 local newButton = makeHubButton(page2Frame, "Press button", blue, false)
 newButton.MouseButton1Click:Connect(newScript)
 
--- ALL-POWERFUL Loop press button (Multi-pass Gudock + TrollPart1/TrollStair burst)
 local function page2NewScript()
 	local r = getRoot()
 	if not r then return end
@@ -929,7 +944,7 @@ local turboButton = makeHubButton(page2Frame, "Turbo Burst Mode: ON", green, fal
 turboButton.MouseButton1Click:Connect(function()
 	turboBurst = not turboBurst
 	turboButton.Text = turboBurst and "Turbo Burst Mode: ON" or "Turbo Burst Mode: OFF"
-	turboButton.BackgroundColor3 = turboBurst and green or Color3.fromRGB(35, 35, 42)
+	turboButton.BackgroundColor3 = turboBurst and green or Color3.fromRGB(45, 45, 55)
 	updateStatus(turboBurst and "TURBO ON" or "STD ON")
 end)
 
@@ -943,34 +958,20 @@ local function safeTeleport(cf, label)
 	updateStatus("TP: " .. label)
 end
 
-local function page3Script()
-	safeTeleport(CFrame.new(-72, 147, -73), "GREEN")
-end
 local page3Button = makeHubButton(page3Frame, "Teleport to troll part (green)", green, false)
-page3Button.MouseButton1Click:Connect(page3Script)
+page3Button.MouseButton1Click:Connect(function() safeTeleport(CFrame.new(-72, 147, -73), "GREEN") end)
 
-local function page3Script2()
-	safeTeleport(CFrame.new(-73, 248, -1), "BLUE")
-end
 local page3Button2 = makeHubButton(page3Frame, "Teleport to troll part (blue)", blue, false)
-page3Button2.MouseButton1Click:Connect(page3Script2)
+page3Button2.MouseButton1Click:Connect(function() safeTeleport(CFrame.new(-73, 248, -1), "BLUE") end)
 
-local function page3Script3()
-	safeTeleport(CFrame.new(283, 347, -33), "END")
-end
 local page3Button3 = makeHubButton(page3Frame, "Teleport to end", Color3.fromRGB(255, 255, 255), true)
-page3Button3.MouseButton1Click:Connect(page3Script3)
+page3Button3.MouseButton1Click:Connect(function() safeTeleport(CFrame.new(283, 347, -33), "END") end)
 
-local function page3Script4()
-	safeTeleport(CFrame.new(-5, 3, -5), "SPAWN")
-end
 local page3Button4 = makeHubButton(page3Frame, "Teleport to spawn", Color3.fromRGB(220, 215, 200), true)
-page3Button4.MouseButton1Click:Connect(page3Script4)
+page3Button4.MouseButton1Click:Connect(function() safeTeleport(CFrame.new(-5, 3, -5), "SPAWN") end)
 
--- Activate Page 1 by default
 setPage(1)
 
--- Helper to make any GUI element draggable anywhere on screen (Touch + Mouse)
 local function makeDraggable(targetFrame, onTap)
 	local dragging = false
 	local activeInput = nil
@@ -1022,7 +1023,6 @@ local function makeDraggable(targetFrame, onTap)
 	end)
 end
 
--- Draggable Floating Toggle Button (Touch + Mouse) with Custom Logo
 local FloatingToggle = Instance.new("ImageButton")
 FloatingToggle.Name = "FloatingToggle"
 FloatingToggle.Size = UDim2.fromOffset(54, 54)
@@ -1061,7 +1061,6 @@ makeDraggable(FloatingToggle, function()
 	setHubVisible(not MainFrame.Visible)
 end)
 
--- Toggle visibility with RightShift
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	if not gameProcessed and input.KeyCode == Enum.KeyCode.RightShift then
 		setHubVisible(not MainFrame.Visible)
