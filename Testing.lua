@@ -138,10 +138,16 @@ make("UIStroke", {
 }, panelToggleChip)
 
 local panelOpen = true
+local spectateDrawerOpen = false
+local spectateDrawer -- assigned below
+
 local function setPanelOpen(state)
 	panelOpen = state
 	frame.Visible = panelOpen
 	panelToggleChip.Visible = not panelOpen
+	if spectateDrawer then
+		spectateDrawer.Visible = panelOpen and spectateDrawerOpen
+	end
 end
 
 panelToggleChip.MouseButton1Click:Connect(function()
@@ -194,9 +200,8 @@ local function getRoot()
 	return character and character:FindFirstChild("HumanoidRootPart")
 end
 
-local function getHumanoid(player)
-	local targetPlayer = player or localPlayer
-	local character = targetPlayer.Character
+local function getHumanoid()
+	local character = localPlayer.Character
 	return character and character:FindFirstChildOfClass("Humanoid")
 end
 
@@ -213,14 +218,7 @@ local function safeChild(parent, index)
 	return children[index]
 end
 
-local function firePartTouch(root, part)
-	pcall(function()
-		firetouchinterest(root, part, 0)
-		firetouchinterest(root, part, 1)
-	end)
-end
-
-local function touchTargets(targets, repeatCount, interDelay, maxTargets, parallelWaves)
+local function touchTargets(targets, repeatCount, interDelay, maxTargets)
 	local r = getRoot()
 	if not r or type(firetouchinterest) ~= "function" then
 		return
@@ -240,23 +238,12 @@ local function touchTargets(targets, repeatCount, interDelay, maxTargets, parall
 	end
 
 	for wave = 1, reps do
-		local currentRoot = getRoot()
-		if not currentRoot then
-			break
-		end
-		if parallelWaves then
-			task.spawn(function()
-				for _, v in ipairs(cleanTargets) do
-					if v and v.Parent then
-						firePartTouch(currentRoot, v)
-					end
-				end
-			end)
-		else
-			for _, v in ipairs(cleanTargets) do
-				if v and v.Parent then
-					firePartTouch(currentRoot, v)
-				end
+		for _, v in ipairs(cleanTargets) do
+			if v and v.Parent then
+				pcall(function()
+					firetouchinterest(r, v, 0)
+					firetouchinterest(r, v, 1)
+				end)
 			end
 		end
 		if interDelay and interDelay > 0 and wave < reps then
@@ -268,15 +255,15 @@ end
 local runButton = makeButton("Touch all disappearing blocks", 48, theme.blue)
 local loopButton = makeButton("Start touch all disappearing blocks loop", 112, theme.green)
 
-local DELAY = 0.005 -- out-of-control loop cadence
-local BLOCK_LOOP_BURST_COUNT = 50 -- waves per loop tick (uncapped overdrive)
-local BLOCK_LOOP_INTER_DELAY = 0 -- zero delay between waves
-local BLOCK_LOOP_MAX_TARGETS = nil -- nil = no target limit
-local PRESS_LOOP_DELAY = 0.08 -- fast loop press cadence
-local PRESS_BURST_COUNT = 48 -- overdrive burst waves per Press button activation
-local PRESS_INTER_BURST_DELAY = 0 -- zero delay between burst waves
+local DELAY = 0.02 -- max-throughput loop interval
+local BLOCK_LOOP_BURST_COUNT = 12 -- waves per loop tick (max power)
+local BLOCK_LOOP_INTER_DELAY = 0.005 -- minimal pause between waves inside a tick
+local BLOCK_LOOP_MAX_TARGETS = 500 -- high target cap to prevent frame lockups
+local PRESS_LOOP_DELAY = 0.25 -- seconds to wait between Loop press button runs
+local PRESS_BURST_COUNT = 24 -- ultra power burst waves per Press button activation
+local PRESS_INTER_BURST_DELAY = 0.015 -- brief pause between burst waves to avoid executor drop
 local PRESS_TELEPORT_ON_BURST = false -- set true only if Gudock requires physical proximity
-local FLY_SPEED = 80 -- upgraded speed for PC and Mobile fly
+local FLY_SPEED = 55 -- studs/sec for PC and Mobile fly
 local loop = nil
 local loopTickBusy = false
 
@@ -416,22 +403,33 @@ local function collectAllBlocksTargets()
 		for _, desc in ipairs(folder:GetDescendants()) do
 			if desc:IsA("BasePart") then
 				table.insert(targets, desc)
+				if #targets >= BLOCK_LOOP_MAX_TARGETS then
+					break
+				end
 			end
 		end
 	end
 
 	appendFolderParts(gudock)
-	appendFolderParts(trollPart1)
-	appendFolderParts(trollStair)
+	if #targets < BLOCK_LOOP_MAX_TARGETS then
+		appendFolderParts(trollPart1)
+	end
+	if #targets < BLOCK_LOOP_MAX_TARGETS then
+		appendFolderParts(trollStair)
+	end
 
-	-- Uncapped pass: all TouchTransmitter parts in workspace
-	for _, desc in ipairs(workspace:GetDescendants()) do
-		if desc:IsA("TouchTransmitter") and desc.Parent and desc.Parent:IsA("BasePart") then
-			table.insert(targets, desc.Parent)
+	-- Extra pass: TouchTransmitter parts in workspace within the hard cap
+	if #targets < BLOCK_LOOP_MAX_TARGETS then
+		for _, desc in ipairs(workspace:GetDescendants()) do
+			if desc:IsA("TouchTransmitter") and desc.Parent and desc.Parent:IsA("BasePart") then
+				table.insert(targets, desc.Parent)
+				if #targets >= BLOCK_LOOP_MAX_TARGETS then
+					break
+				end
+			end
 		end
 	end
 
-	triggerFolderInteractions(gudock)
 	triggerFolderInteractions(trollPart1)
 	triggerFolderInteractions(trollStair)
 
@@ -448,10 +446,10 @@ local function runScript(isLoopTick)
 
 	local targets = collectAllBlocksTargets()
 	if isLoopTick then
-		touchTargets(targets, BLOCK_LOOP_BURST_COUNT, BLOCK_LOOP_INTER_DELAY, BLOCK_LOOP_MAX_TARGETS, true)
+		touchTargets(targets, BLOCK_LOOP_BURST_COUNT, BLOCK_LOOP_INTER_DELAY, BLOCK_LOOP_MAX_TARGETS)
 		loopTickBusy = false
 	else
-		touchTargets(targets, 16, 0, BLOCK_LOOP_MAX_TARGETS, true)
+		touchTargets(targets, 5, 0.008, BLOCK_LOOP_MAX_TARGETS)
 	end
 end
 
@@ -634,6 +632,224 @@ localPlayer.CharacterAdded:Connect(function()
 	end
 end)
 
+-- Player Spectate + List drawer
+local spectateTarget = nil
+local spectateConn = nil
+local spectateButton
+
+local function applyCameraSubject()
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	if spectateTarget and spectateTarget.Parent == Players then
+		local char = spectateTarget.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		cam.CameraType = Enum.CameraType.Custom
+		if hum then
+			cam.CameraSubject = hum
+		elseif root then
+			cam.CameraSubject = root
+		end
+	else
+		local hum = getHumanoid()
+		cam.CameraType = Enum.CameraType.Custom
+		if hum then
+			cam.CameraSubject = hum
+		end
+	end
+end
+
+local function stopSpectate()
+	spectateTarget = nil
+	if spectateConn then
+		spectateConn:Disconnect()
+		spectateConn = nil
+	end
+	applyCameraSubject()
+	if spectateButton then
+		spectateButton.Text = spectateDrawerOpen and "Spectate: OFF (List)" or "Spectate: OFF"
+		spectateButton.BackgroundColor3 = theme.cyan
+	end
+end
+
+local function startSpectate(targetPlayer)
+	if not targetPlayer or targetPlayer == localPlayer then
+		return
+	end
+	spectateTarget = targetPlayer
+	if spectateConn then
+		spectateConn:Disconnect()
+		spectateConn = nil
+	end
+	applyCameraSubject()
+	spectateConn = RunService.RenderStepped:Connect(function()
+		if not spectateTarget or spectateTarget.Parent ~= Players then
+			stopSpectate()
+			return
+		end
+		applyCameraSubject()
+	end)
+	if spectateButton then
+		spectateButton.Text = "Spectating: " .. targetPlayer.Name
+		spectateButton.BackgroundColor3 = theme.green
+	end
+end
+
+spectateButton = makeButton("Spectate: OFF", 368, theme.cyan)
+
+spectateDrawer = make("Frame", {
+	Size = UDim2.fromOffset(220, 436),
+	Position = UDim2.new(1, 14, 0, 0),
+	BackgroundColor3 = theme.bg,
+	BorderSizePixel = 0,
+	Visible = false,
+}, frame)
+corner(spectateDrawer, 14)
+make("UIStroke", {
+	Thickness = 1,
+	Color = theme.border,
+	Transparency = 0.35,
+}, spectateDrawer)
+
+local drawerTitle = make("TextLabel", {
+	Size = UDim2.new(1, -20, 0, 36),
+	Position = UDim2.fromOffset(10, 6),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.GothamBold,
+	TextSize = 15,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextColor3 = theme.text,
+	Text = "Spectate List",
+}, spectateDrawer)
+
+local refreshBtn = make("TextButton", {
+	Size = UDim2.new(0.5, -14, 0, 30),
+	Position = UDim2.fromOffset(10, 44),
+	BackgroundColor3 = theme.surface,
+	BorderSizePixel = 0,
+	Font = Enum.Font.GothamMedium,
+	TextSize = 12,
+	TextColor3 = theme.text,
+	Text = "Refresh",
+}, spectateDrawer)
+corner(refreshBtn, 8)
+
+local stopSpecBtn = make("TextButton", {
+	Size = UDim2.new(0.5, -14, 0, 30),
+	Position = UDim2.new(0.5, 4, 0, 44),
+	BackgroundColor3 = theme.red,
+	BorderSizePixel = 0,
+	Font = Enum.Font.GothamMedium,
+	TextSize = 12,
+	TextColor3 = theme.text,
+	Text = "Stop",
+}, spectateDrawer)
+corner(stopSpecBtn, 8)
+
+local listScroll = make("ScrollingFrame", {
+	Size = UDim2.new(1, -20, 1, -90),
+	Position = UDim2.fromOffset(10, 82),
+	BackgroundColor3 = theme.surface,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 4,
+	CanvasSize = UDim2.fromOffset(0, 0),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+}, spectateDrawer)
+corner(listScroll, 10)
+
+local listLayout = make("UIListLayout", {
+	Padding = UDim.new(0, 6),
+	SortOrder = Enum.SortOrder.Name,
+}, listScroll)
+
+make("UIPadding", {
+	PaddingTop = UDim.new(0, 8),
+	PaddingBottom = UDim.new(0, 8),
+	PaddingLeft = UDim.new(0, 8),
+	PaddingRight = UDim.new(0, 8),
+}, listScroll)
+
+local function rebuildSpectateList()
+	for _, child in ipairs(listScroll:GetChildren()) do
+		if child:IsA("TextButton") then
+			child:Destroy()
+		end
+	end
+
+	local others = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= localPlayer then
+			table.insert(others, plr)
+		end
+	end
+	table.sort(others, function(a, b)
+		return string.lower(a.Name) < string.lower(b.Name)
+	end)
+
+	for _, plr in ipairs(others) do
+		local isSelected = (spectateTarget == plr)
+		local row = make("TextButton", {
+			Size = UDim2.new(1, 0, 0, 34),
+			BackgroundColor3 = isSelected and theme.green or theme.bg,
+			BorderSizePixel = 0,
+			Font = Enum.Font.GothamMedium,
+			TextSize = 13,
+			TextColor3 = theme.text,
+			Text = isSelected and ("▶ " .. plr.Name) or plr.Name,
+		}, listScroll)
+		corner(row, 8)
+		row.MouseButton1Click:Connect(function()
+			if spectateTarget == plr then
+				stopSpectate()
+			else
+				startSpectate(plr)
+			end
+			rebuildSpectateList()
+		end)
+	end
+end
+
+refreshBtn.MouseButton1Click:Connect(rebuildSpectateList)
+stopSpecBtn.MouseButton1Click:Connect(function()
+	stopSpectate()
+	rebuildSpectateList()
+end)
+
+spectateButton.MouseButton1Click:Connect(function()
+	spectateDrawerOpen = not spectateDrawerOpen
+	spectateDrawer.Visible = panelOpen and spectateDrawerOpen
+	if spectateDrawerOpen then
+		rebuildSpectateList()
+	end
+	if not spectateTarget then
+		spectateButton.Text = spectateDrawerOpen and "Spectate: OFF (List)" or "Spectate: OFF"
+	end
+end)
+
+Players.PlayerAdded:Connect(function()
+	if spectateDrawerOpen then
+		rebuildSpectateList()
+	end
+end)
+
+Players.PlayerRemoving:Connect(function(plr)
+	if spectateTarget == plr then
+		stopSpectate()
+	end
+	if spectateDrawerOpen then
+		rebuildSpectateList()
+	end
+end)
+
+localPlayer.CharacterAdded:Connect(function()
+	if not spectateTarget then
+		task.wait(0.25)
+		applyCameraSubject()
+	end
+end)
+
 local minButton = make("TextButton", {
 	Size = UDim2.fromOffset(34, 34),
 	Position = UDim2.new(1, 12, 0, 6),
@@ -679,52 +895,11 @@ local pageLabel = make("TextLabel", {
 	TextColor3 = theme.mutedText,
 }, frame)
 
--- Embedded Player Spectate list drawer (shown on Page 3)
-local spectateDrawer = make("Frame", {
-	Size = UDim2.fromOffset(180, 290),
-	Position = UDim2.new(1, 62, 0, 48),
-	BackgroundColor3 = theme.bg,
-	BorderSizePixel = 0,
-	Visible = false,
-}, frame)
-corner(spectateDrawer, 12)
-make("UIStroke", {
-	Thickness = 1,
-	Color = theme.border,
-	Transparency = 0.35,
-}, spectateDrawer)
-
-local drawerTitle = make("TextLabel", {
-	Size = UDim2.new(1, -16, 0, 32),
-	Position = UDim2.fromOffset(8, 4),
-	BackgroundTransparency = 1,
-	Font = Enum.Font.GothamBold,
-	TextSize = 13,
-	TextColor3 = theme.text,
-	Text = "Players",
-}, spectateDrawer)
-
-local playerListScroll = make("ScrollingFrame", {
-	Size = UDim2.new(1, -12, 1, -44),
-	Position = UDim2.fromOffset(6, 38),
-	BackgroundTransparency = 1,
-	BorderSizePixel = 0,
-	ScrollBarThickness = 4,
-	CanvasSize = UDim2.fromOffset(0, 0),
-	AutomaticCanvasSize = Enum.AutomaticSize.Y,
-}, spectateDrawer)
-
-local playerListLayout = make("UIListLayout", {
-	Padding = UDim.new(0, 6),
-	SortOrder = Enum.SortOrder.Name,
-}, playerListScroll)
-
-local page1 = { runButton, loopButton, hopButton, flyButton }
+local page1 = { runButton, loopButton, hopButton, flyButton, spectateButton }
 local page2 = {}
 local page3 = {}
 local currentPage = 1
 local minimized = false
-local spectateListOpen = true
 
 local fullSize = frame.Size
 local smallSize = UDim2.fromOffset(fullSize.X.Offset, 46)
@@ -743,7 +918,6 @@ local function showPage()
 	pageLabel.Text = currentPage .. "/3"
 	pageLabel.Visible = not minimized
 	discordButton.Position = minimized and UDim2.new(1, -12, 0.5, 0) or UDim2.new(1, -12, 0, 22.5)
-	spectateDrawer.Visible = (not minimized) and (currentPage == 3) and spectateListOpen
 end
 
 minButton.MouseButton1Click:Connect(function()
@@ -799,7 +973,7 @@ local function allBlocksScript()
 		safeChild(trollPart1, 26),
 		safeChild(trollPart1, 27),
 	}
-	touchTargets(targets, 12, 0, nil, true)
+	touchTargets(targets, 3, 0.01)
 end
 
 local allButton = makeButton("Chain reaction: OFF", 48, theme.red)
@@ -973,7 +1147,7 @@ local function newScript()
 		end
 	end
 
-	touchTargets(targets, PRESS_BURST_COUNT, PRESS_INTER_BURST_DELAY, nil, true)
+	touchTargets(targets, PRESS_BURST_COUNT, PRESS_INTER_BURST_DELAY)
 
 	if PRESS_TELEPORT_ON_BURST and previousCFrame and root then
 		task.wait(0.05)
@@ -1011,149 +1185,6 @@ page3Button4.MouseButton1Click:Connect(function()
 end)
 table.insert(page3, page3Button4)
 
--- Player Spectate + Live List (Page 3)
-local spectating = false
-local spectateTarget = nil
-
-local function applySpectateCamera()
-	local cam = workspace.CurrentCamera
-	if not cam then
-		return
-	end
-	if not spectating then
-		local myHum = getHumanoid(localPlayer)
-		if myHum then
-			cam.CameraSubject = myHum
-		end
-		return
-	end
-
-	if spectateTarget and spectateTarget.Parent == Players then
-		local char = spectateTarget.Character
-		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		local subject = hum or (char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head")))
-		if subject then
-			cam.CameraSubject = subject
-		end
-	else
-		spectating = false
-		spectateTarget = nil
-		local myHum = getHumanoid(localPlayer)
-		if myHum then
-			cam.CameraSubject = myHum
-		end
-	end
-end
-
-local spectateButton = makeButton("Spectate: OFF", 304, theme.purple)
-local listToggleButton = makeButton("Player list: ON", 368, theme.surface)
-table.insert(page3, spectateButton)
-table.insert(page3, listToggleButton)
-
-local function refreshSpectateButtonText()
-	if spectating and spectateTarget then
-		spectateButton.Text = "Spectate: " .. spectateTarget.Name
-		spectateButton.BackgroundColor3 = theme.green
-	else
-		spectateButton.Text = "Spectate: OFF"
-		spectateButton.BackgroundColor3 = theme.purple
-	end
-end
-
-local function rebuildPlayerList()
-	for _, child in ipairs(playerListScroll:GetChildren()) do
-		if child:IsA("TextButton") then
-			child:Destroy()
-		end
-	end
-
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= localPlayer then
-			local isSelected = spectating and (spectateTarget == plr)
-			local row = make("TextButton", {
-				Size = UDim2.new(1, -4, 0, 32),
-				BackgroundColor3 = isSelected and theme.green or theme.surface,
-				BorderSizePixel = 0,
-				Font = Enum.Font.GothamMedium,
-				TextSize = 13,
-				TextColor3 = theme.text,
-				Text = plr.DisplayName .. " (@" .. plr.Name .. ")",
-			}, playerListScroll)
-			corner(row, 8)
-
-			row.MouseButton1Click:Connect(function()
-				spectateTarget = plr
-				spectating = true
-				applySpectateCamera()
-				refreshSpectateButtonText()
-				rebuildPlayerList()
-			end)
-		end
-	end
-end
-
-spectateButton.MouseButton1Click:Connect(function()
-	if spectating then
-		spectating = false
-		spectateTarget = nil
-		applySpectateCamera()
-		refreshSpectateButtonText()
-		rebuildPlayerList()
-	else
-		local candidates = {}
-		for _, plr in ipairs(Players:GetPlayers()) do
-			if plr ~= localPlayer then
-				table.insert(candidates, plr)
-			end
-		end
-		if #candidates > 0 then
-			spectateTarget = candidates[1]
-			spectating = true
-			applySpectateCamera()
-			refreshSpectateButtonText()
-			rebuildPlayerList()
-		else
-			spectateButton.Text = "No other players"
-			task.wait(1.2)
-			refreshSpectateButtonText()
-		end
-	end
-end)
-
-listToggleButton.MouseButton1Click:Connect(function()
-	spectateListOpen = not spectateListOpen
-	listToggleButton.Text = spectateListOpen and "Player list: ON" or "Player list: OFF"
-	listToggleButton.BackgroundColor3 = spectateListOpen and theme.surface or theme.border
-	showPage()
-end)
-
-Players.PlayerAdded:Connect(function()
-	rebuildPlayerList()
-end)
-
-Players.PlayerRemoving:Connect(function(plr)
-	if spectateTarget == plr then
-		spectating = false
-		spectateTarget = nil
-		applySpectateCamera()
-		refreshSpectateButtonText()
-	end
-	rebuildPlayerList()
-end)
-
-localPlayer.CharacterAdded:Connect(function()
-	task.wait(0.2)
-	applySpectateCamera()
-end)
-
-RunService.RenderStepped:Connect(function()
-	if spectating then
-		applySpectateCamera()
-	end
-end)
-
-rebuildPlayerList()
-
 -- Bind once and gate with plainOn instead of stacking Touched connections inside a loop
 local plainOn = false
 local plainButton = makeButton("Automatic press button: OFF", 240, theme.red)
@@ -1168,7 +1199,7 @@ task.spawn(function()
 				return
 			end
 			if hit.Parent:FindFirstChild("Humanoid") then
-				touchTargets(collectGudockTargets(), 20, 0, nil, true)
+				touchTargets(collectGudockTargets(), 8, 0.01)
 			end
 		end)
 	end
@@ -1181,7 +1212,7 @@ plainButton.MouseButton1Click:Connect(function()
 end)
 
 local function page2NewScript()
-	touchTargets(collectGudockTargets(), 16, 0, nil, true)
+	touchTargets(collectGudockTargets(), 6, 0.01)
 end
 
 local page2NewButton = makeButton("Loop press button", 176, theme.gold, theme.bg)
