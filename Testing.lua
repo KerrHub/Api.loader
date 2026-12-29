@@ -50,7 +50,7 @@ local theme = {
 }
 
 local frame = make("Frame", {
-	Size = UDim2.fromOffset(395, 436),
+	Size = UDim2.fromOffset(395, 488),
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.fromScale(0.5, 0.5),
 	BackgroundColor3 = theme.bg,
@@ -249,26 +249,41 @@ end
 local runButton = makeButton("Touch all disappearing blocks", 48, theme.blue)
 local loopButton = makeButton("Start touch all disappearing blocks loop", 112, theme.green)
 
-local DELAY = 0.03 -- seconds to wait between loop runs (max throughput)
-local BLOCK_LOOP_BURST_COUNT = 10 -- waves per loop tick (upgraded)
-local BLOCK_LOOP_INTER_DELAY = 0.008 -- pause between waves inside a tick
-local BLOCK_LOOP_MAX_TARGETS = 450 -- expanded target cap
+local DELAY = 0.02 -- max-throughput loop interval
+local BLOCK_LOOP_BURST_COUNT = 12 -- waves per loop tick (max power)
+local BLOCK_LOOP_INTER_DELAY = 0.005 -- minimal pause between waves inside a tick
+local BLOCK_LOOP_MAX_TARGETS = 500 -- high target cap to prevent frame lockups
 local PRESS_LOOP_DELAY = 0.25 -- seconds to wait between Loop press button runs
 local PRESS_BURST_COUNT = 24 -- ultra power burst waves per Press button activation
 local PRESS_INTER_BURST_DELAY = 0.015 -- brief pause between burst waves to avoid executor drop
 local PRESS_TELEPORT_ON_BURST = false -- set true only if Gudock requires physical proximity
-local FLY_SPEED = 60 -- studs/sec for PC and Mobile fly
+local FLY_SPEED = 55 -- studs/sec for PC and Mobile fly
+local INVIS_VOID_CFRAME = CFrame.new(0, 100000, 0) -- off-map spot where real body is shifted
 local loop = nil
 local loopTickBusy = false
+
+local function triggerFolderInteractions(folder)
+	if not folder then
+		return
+	end
+	for _, desc in ipairs(folder:GetDescendants()) do
+		if desc:IsA("ProximityPrompt") and type(fireproximityprompt) == "function" then
+			pcall(fireproximityprompt, desc)
+		elseif desc:IsA("ClickDetector") and type(fireclickdetector) == "function" then
+			pcall(fireclickdetector, desc)
+		end
+	end
+end
 
 local function collectAllBlocksTargets()
 	local trollPart1 = workspace:FindFirstChild("TrollPart1")
 	local trollStair = workspace:FindFirstChild("TrollStair")
+	local gudock = workspace:FindFirstChild("Gudock")
 	local namedPart = trollPart1 and trollPart1:FindFirstChild("\236\130\172\235\157\188\236\167\128\235\138\148 \237\140\140\237\138\184")
 	local stairPart = trollStair and trollStair:FindFirstChild("Part")
 
 	local targets = {
-		workspace:FindFirstChild("Gudock"),
+		gudock,
 		safeChild(trollPart1, 47),
 		namedPart,
 		safeChild(trollPart1, 24),
@@ -373,40 +388,45 @@ local function collectAllBlocksTargets()
 		safeChild(trollStair, 3),
 	}
 
-	local function appendTouchTransmitters(folder)
-		if not folder then
-			return
-		end
-		for _, desc in ipairs(folder:GetDescendants()) do
-			if desc:IsA("TouchTransmitter") and desc.Parent and desc.Parent:IsA("BasePart") then
-				table.insert(targets, desc.Parent)
-				if #targets >= BLOCK_LOOP_MAX_TARGETS then
-					return
-				end
-			end
-		end
-	end
-
 	local function appendFolderParts(folder)
 		if not folder then
 			return
+		end
+		if folder:IsA("BasePart") then
+			table.insert(targets, folder)
 		end
 		for _, desc in ipairs(folder:GetDescendants()) do
 			if desc:IsA("BasePart") then
 				table.insert(targets, desc)
 				if #targets >= BLOCK_LOOP_MAX_TARGETS then
-					return
+					break
 				end
 			end
 		end
 	end
 
-	appendTouchTransmitters(trollPart1)
-	appendTouchTransmitters(trollStair)
-	appendFolderParts(trollPart1)
+	appendFolderParts(gudock)
+	if #targets < BLOCK_LOOP_MAX_TARGETS then
+		appendFolderParts(trollPart1)
+	end
 	if #targets < BLOCK_LOOP_MAX_TARGETS then
 		appendFolderParts(trollStair)
 	end
+
+	-- Extra pass: TouchTransmitter parts in workspace within the hard cap
+	if #targets < BLOCK_LOOP_MAX_TARGETS then
+		for _, desc in ipairs(workspace:GetDescendants()) do
+			if desc:IsA("TouchTransmitter") and desc.Parent and desc.Parent:IsA("BasePart") then
+				table.insert(targets, desc.Parent)
+				if #targets >= BLOCK_LOOP_MAX_TARGETS then
+					break
+				end
+			end
+		end
+	end
+
+	triggerFolderInteractions(trollPart1)
+	triggerFolderInteractions(trollStair)
 
 	return targets
 end
@@ -424,7 +444,7 @@ local function runScript(isLoopTick)
 		touchTargets(targets, BLOCK_LOOP_BURST_COUNT, BLOCK_LOOP_INTER_DELAY, BLOCK_LOOP_MAX_TARGETS)
 		loopTickBusy = false
 	else
-		touchTargets(targets, 4, 0.008, BLOCK_LOOP_MAX_TARGETS)
+		touchTargets(targets, 5, 0.008, BLOCK_LOOP_MAX_TARGETS)
 	end
 end
 
@@ -490,114 +510,7 @@ hopButton.MouseButton1Click:Connect(function()
 	hopping = false
 end)
 
--- Mobile & PC Joystick HUD for Fly (shown only when Fly is ON)
-local joyFrame = make("Frame", {
-	Size = UDim2.fromOffset(146, 176),
-	AnchorPoint = Vector2.new(0, 1),
-	Position = UDim2.new(0, 24, 1, -28),
-	BackgroundTransparency = 1,
-	Visible = false,
-}, gui)
-
-local joyBase = make("Frame", {
-	Size = UDim2.fromOffset(112, 112),
-	Position = UDim2.fromOffset(17, 54),
-	BackgroundColor3 = theme.bg,
-	BackgroundTransparency = 0.25,
-	BorderSizePixel = 0,
-}, joyFrame)
-corner(joyBase, 56)
-make("UIStroke", { Thickness = 1.5, Color = theme.border, Transparency = 0.35 }, joyBase)
-
-local joyThumb = make("Frame", {
-	Size = UDim2.fromOffset(44, 44),
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.5),
-	BackgroundColor3 = theme.surfaceHover,
-	BorderSizePixel = 0,
-}, joyBase)
-corner(joyThumb, 22)
-make("UIStroke", { Thickness = 1, Color = theme.text, Transparency = 0.5 }, joyThumb)
-
-local upBtn = make("TextButton", {
-	Size = UDim2.fromOffset(66, 36),
-	Position = UDim2.fromOffset(6, 8),
-	BackgroundColor3 = theme.surface,
-	BorderSizePixel = 0,
-	Font = Enum.Font.GothamBold,
-	TextSize = 13,
-	TextColor3 = theme.text,
-	Text = "UP",
-}, joyFrame)
-corner(upBtn, 8)
-
-local downBtn = make("TextButton", {
-	Size = UDim2.fromOffset(66, 36),
-	Position = UDim2.fromOffset(74, 8),
-	BackgroundColor3 = theme.surface,
-	BorderSizePixel = 0,
-	Font = Enum.Font.GothamBold,
-	TextSize = 13,
-	TextColor3 = theme.text,
-	Text = "DOWN",
-}, joyFrame)
-corner(downBtn, 8)
-
-local joyVector = Vector2.zero
-local joyActive = false
-local joyInputId = nil
-local verticalHold = 0
-
-upBtn.MouseButton1Down:Connect(function() verticalHold = 1 end)
-upBtn.MouseButton1Up:Connect(function() if verticalHold == 1 then verticalHold = 0 end end)
-upBtn.MouseLeave:Connect(function() if verticalHold == 1 then verticalHold = 0 end end)
-
-downBtn.MouseButton1Down:Connect(function() verticalHold = -1 end)
-downBtn.MouseButton1Up:Connect(function() if verticalHold == -1 then verticalHold = 0 end end)
-downBtn.MouseLeave:Connect(function() if verticalHold == -1 then verticalHold = 0 end end)
-
-local function updateJoystickFromPos(screenPos)
-	local center = joyBase.AbsolutePosition + (joyBase.AbsoluteSize * 0.5)
-	local radius = (joyBase.AbsoluteSize.X * 0.5) - 18
-	local delta = screenPos - center
-	if delta.Magnitude > radius then
-		delta = delta.Unit * radius
-	end
-	joyThumb.Position = UDim2.fromOffset(joyBase.AbsoluteSize.X * 0.5 + delta.X, joyBase.AbsoluteSize.Y * 0.5 + delta.Y)
-	joyVector = Vector2.new(delta.X / radius, -(delta.Y / radius))
-end
-
-local function resetJoystick()
-	joyActive = false
-	joyInputId = nil
-	joyVector = Vector2.zero
-	joyThumb.Position = UDim2.fromScale(0.5, 0.5)
-end
-
-joyBase.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-		joyActive = true
-		joyInputId = input
-		updateJoystickFromPos(Vector2.new(input.Position.X, input.Position.Y))
-	end
-end)
-
-UserInputService.InputChanged:Connect(function(input)
-	if not joyActive or input ~= joyInputId then
-		return
-	end
-	if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement then
-		updateJoystickFromPos(Vector2.new(input.Position.X, input.Position.Y))
-	end
-end)
-
-UserInputService.InputEnded:Connect(function(input)
-	if input == joyInputId then
-		resetJoystick()
-	end
-end)
-
--- Built-in Fly (PC + Mobile) — fixed zero-gravity hover (no automatic down)
+-- Built-in Fly (PC + Mobile)
 local flying = false
 local flyConn = nil
 local flyBV = nil
@@ -605,9 +518,6 @@ local flyBG = nil
 
 local function stopFly()
 	flying = false
-	joyFrame.Visible = false
-	verticalHold = 0
-	resetJoystick()
 	if flyConn then
 		flyConn:Disconnect()
 		flyConn = nil
@@ -634,24 +544,22 @@ local function startFly()
 	end
 	stopFly()
 	flying = true
-	joyFrame.Visible = true
 	hum.PlatformStand = true
 
 	flyBV = Instance.new("BodyVelocity")
 	flyBV.Name = "KerrFlyVelocity"
-	flyBV.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+	flyBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
 	flyBV.Velocity = Vector3.zero
 	flyBV.Parent = root
 
 	flyBG = Instance.new("BodyGyro")
 	flyBG.Name = "KerrFlyGyro"
-	flyBG.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
-	flyBG.P = 12000
-	flyBG.D = 250
-	flyBG.CFrame = root.CFrame
+	flyBG.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
+	flyBG.P = 3000
+	flyBG.CFrame = workspace.CurrentCamera.CFrame
 	flyBG.Parent = root
 
-	flyConn = RunService.Stepped:Connect(function()
+	flyConn = RunService.RenderStepped:Connect(function()
 		if not flying then
 			return
 		end
@@ -662,9 +570,6 @@ local function startFly()
 			return
 		end
 
-		if not currentHum.PlatformStand then
-			currentHum.PlatformStand = true
-		end
 		if flyBV.Parent ~= currentRoot then
 			flyBV.Parent = currentRoot
 		end
@@ -672,51 +577,33 @@ local function startFly()
 			flyBG.Parent = currentRoot
 		end
 
-		local camCF = cam.CFrame
-		local forward = Vector3.new(camCF.LookVector.X, 0, camCF.LookVector.Z)
-		if forward.Magnitude > 0.001 then
-			forward = forward.Unit
-		else
-			forward = Vector3.new(0, 0, -1)
-		end
-		local right = Vector3.new(camCF.RightVector.X, 0, camCF.RightVector.Z)
-		if right.Magnitude > 0.001 then
-			right = right.Unit
-		else
-			right = Vector3.new(1, 0, 0)
-		end
-
-		local moveVec = Vector3.zero
-
-		-- Joystick input (works on both Mobile and PC)
-		if joyVector.Magnitude > 0.05 then
-			moveVec += (right * joyVector.X) + (forward * joyVector.Y)
-		end
-
-		-- Mobile default movement joystick fallback
-		local humMove = currentHum.MoveDirection
-		if humMove.Magnitude > 0.05 then
-			moveVec += Vector3.new(humMove.X, 0, humMove.Z)
-		end
-
-		-- PC keyboard fallback
-		local vertical = verticalHold
+		local moveDir = currentHum.MoveDirection
+		local vertical = 0
 		if UserInputService.KeyboardEnabled then
-			if UserInputService:IsKeyDown(Enum.KeyCode.Space) or UserInputService:IsKeyDown(Enum.KeyCode.E) then
+			if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
 				vertical += 1
 			end
-			if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.Q) then
+			if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
 				vertical -= 1
 			end
 		end
-
-		if moveVec.Magnitude > 1 then
-			moveVec = moveVec.Unit
+		if UserInputService.TouchEnabled and currentHum.Jump then
+			vertical += 0.65
 		end
 
-		local finalVelocity = Vector3.new(moveVec.X * FLY_SPEED, vertical * FLY_SPEED * 0.85, moveVec.Z * FLY_SPEED)
-		flyBV.Velocity = finalVelocity
-		flyBG.CFrame = CFrame.lookAt(currentRoot.Position, currentRoot.Position + camCF.LookVector)
+		local camLook = cam.CFrame.LookVector
+		local flatLook = Vector3.new(camLook.X, 0, camLook.Z)
+		if flatLook.Magnitude > 0.001 then
+			flatLook = flatLook.Unit
+		end
+
+		local velocity = moveDir * FLY_SPEED + Vector3.new(0, vertical * FLY_SPEED * 0.85, 0)
+		if moveDir.Magnitude > 0.05 and UserInputService.TouchEnabled then
+			velocity += flatLook * (moveDir.Magnitude * FLY_SPEED * 0.25)
+		end
+
+		flyBV.Velocity = velocity
+		flyBG.CFrame = CFrame.lookAt(currentRoot.Position, currentRoot.Position + camLook)
 	end)
 end
 
@@ -733,10 +620,173 @@ flyButton.MouseButton1Click:Connect(function()
 	end
 end)
 
+-- Built-in Noclip (PC + Mobile)
+local noclip = false
+local noclipConn = nil
+local savedCollide = {}
+
+local function restoreNoclipParts()
+	for part, canCollide in pairs(savedCollide) do
+		if part and part.Parent then
+			pcall(function()
+				part.CanCollide = canCollide
+			end)
+		end
+	end
+	table.clear(savedCollide)
+end
+
+local function stopNoclip()
+	noclip = false
+	if noclipConn then
+		noclipConn:Disconnect()
+		noclipConn = nil
+	end
+	restoreNoclipParts()
+end
+
+local function startNoclip()
+	stopNoclip()
+	noclip = true
+	noclipConn = RunService.Stepped:Connect(function()
+		if not noclip then
+			return
+		end
+		local character = localPlayer.Character
+		if not character then
+			return
+		end
+		for _, desc in ipairs(character:GetDescendants()) do
+			if desc:IsA("BasePart") then
+				if savedCollide[desc] == nil then
+					savedCollide[desc] = desc.CanCollide
+				end
+				if desc.CanCollide then
+					desc.CanCollide = false
+				end
+			end
+		end
+	end)
+end
+
+-- Client-side Clone-Swap Invisibility (shifts real body to void, keeps local decoy clone at spot)
+local invisActive = false
+local savedReturnCFrame = nil
+local activeDecoy = nil
+
+local function destroyDecoy()
+	if activeDecoy and activeDecoy.Parent then
+		activeDecoy:Destroy()
+	end
+	activeDecoy = nil
+end
+
+local function spawnDecoyAt(cframe)
+	destroyDecoy()
+	local character = localPlayer.Character
+	if not character then
+		return
+	end
+
+	local prevArchivable = character.Archivable
+	character.Archivable = true
+	local ok, clone = pcall(function()
+		return character:Clone()
+	end)
+	character.Archivable = prevArchivable
+
+	if not ok or not clone then
+		return
+	end
+
+	clone.Name = "KerrInvisClone"
+	for _, desc in ipairs(clone:GetDescendants()) do
+		if desc:IsA("Script") or desc:IsA("LocalScript") or desc:IsA("Animator") then
+			desc:Destroy()
+		elseif desc:IsA("BasePart") then
+			desc.Anchored = true
+			desc.CanCollide = false
+			desc.CanTouch = false
+			desc.CanQuery = false
+		end
+	end
+
+	local cloneRoot = clone:FindFirstChild("HumanoidRootPart")
+	if cloneRoot and cloneRoot:IsA("BasePart") then
+		clone.PrimaryPart = cloneRoot
+		clone:PivotTo(cframe)
+	end
+
+	clone.Parent = workspace
+	activeDecoy = clone
+end
+
+local function setCharacterHidden(hidden)
+	local character = localPlayer.Character
+	if not character then
+		return
+	end
+	for _, desc in ipairs(character:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			desc.LocalTransparencyModifier = hidden and 1 or 0
+		elseif desc:IsA("Decal") or desc:IsA("Texture") then
+			desc.Transparency = hidden and 1 or 0
+		end
+	end
+end
+
+local function disableInvisibility()
+	invisActive = false
+	destroyDecoy()
+	setCharacterHidden(false)
+
+	local root = getRoot()
+	local hum = getHumanoid()
+	if root and savedReturnCFrame then
+		root.CFrame = savedReturnCFrame
+	end
+	if hum and workspace.CurrentCamera then
+		workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
+		workspace.CurrentCamera.CameraSubject = hum
+	end
+	savedReturnCFrame = nil
+end
+
+local function enableInvisibility()
+	local root = getRoot()
+	local hum = getHumanoid()
+	if not root or not hum then
+		return
+	end
+	disableInvisibility()
+
+	invisActive = true
+	savedReturnCFrame = root.CFrame
+	spawnDecoyAt(savedReturnCFrame)
+	setCharacterHidden(true)
+
+	root.CFrame = INVIS_VOID_CFRAME
+	local cam = workspace.CurrentCamera
+	if cam then
+		cam.CameraType = Enum.CameraType.Scriptable
+		cam.CFrame = CFrame.lookAt(savedReturnCFrame.Position + Vector3.new(0, 6, 12), savedReturnCFrame.Position)
+	end
+end
+
 localPlayer.CharacterAdded:Connect(function()
+	table.clear(savedCollide)
+	destroyDecoy()
+	invisActive = false
+	savedReturnCFrame = nil
+	if workspace.CurrentCamera then
+		workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
+	end
+	task.wait(0.25)
 	if flying then
-		task.wait(0.25)
 		startFly()
+	end
+	if noclip then
+		startNoclip()
 	end
 end)
 
@@ -799,8 +849,8 @@ local function showPage()
 	local pages = { page1, page2, page3 }
 	for pageIndex, list in ipairs(pages) do
 		local visible = (not minimized) and (currentPage == pageIndex)
-		for _, button in ipairs(list) do
-			button.Visible = visible
+		for _, item in ipairs(list) do
+			item.Visible = visible
 		end
 	end
 	leftArrow.Visible = not minimized
@@ -1051,29 +1101,182 @@ local newButton = makeButton("Press button (ULTRA)", 112, theme.blue)
 newButton.MouseButton1Click:Connect(newScript)
 table.insert(page2, newButton)
 
+local noclipButton = makeButton("Noclip: OFF", 240, theme.cyan)
+noclipButton.MouseButton1Click:Connect(function()
+	if noclip then
+		stopNoclip()
+		noclipButton.Text = "Noclip: OFF"
+		noclipButton.BackgroundColor3 = theme.cyan
+	else
+		startNoclip()
+		noclipButton.Text = "Noclip: ON"
+		noclipButton.BackgroundColor3 = theme.green
+	end
+end)
+table.insert(page2, noclipButton)
+
+local invisButton = makeButton("Invisibility (Clone Swap): OFF", 304, theme.purple)
+invisButton.MouseButton1Click:Connect(function()
+	if invisActive then
+		disableInvisibility()
+		invisButton.Text = "Invisibility (Clone Swap): OFF"
+		invisButton.BackgroundColor3 = theme.purple
+	else
+		enableInvisibility()
+		invisButton.Text = "Invisibility (Clone Swap): ON"
+		invisButton.BackgroundColor3 = theme.green
+	end
+end)
+table.insert(page2, invisButton)
+
 local page3Button = makeButton("Teleport to troll part (green)", 48, theme.green)
+page3Button.Size = UDim2.new(0.5, -18, 0, 42)
+page3Button.Position = UDim2.new(0, 15, 0, 48)
+page3Button.TextSize = 13
 page3Button.MouseButton1Click:Connect(function()
 	teleportRoot(CFrame.new(-72, 147, -73))
 end)
 table.insert(page3, page3Button)
 
-local page3Button2 = makeButton("Teleport to troll part (blue)", 112, theme.blue)
+local page3Button2 = makeButton("Teleport to troll part (blue)", 48, theme.blue)
+page3Button2.Size = UDim2.new(0.5, -18, 0, 42)
+page3Button2.Position = UDim2.new(0.5, 3, 0, 48)
+page3Button2.TextSize = 13
 page3Button2.MouseButton1Click:Connect(function()
 	teleportRoot(CFrame.new(-73, 248, -1))
 end)
 table.insert(page3, page3Button2)
 
-local page3Button3 = makeButton("Teleport to end", 176, theme.light, theme.bg)
+local page3Button3 = makeButton("Teleport to end", 96, theme.light, theme.bg)
+page3Button3.Size = UDim2.new(0.5, -18, 0, 42)
+page3Button3.Position = UDim2.new(0, 15, 0, 96)
+page3Button3.TextSize = 13
 page3Button3.MouseButton1Click:Connect(function()
 	teleportRoot(CFrame.new(283, 347, -33))
 end)
 table.insert(page3, page3Button3)
 
-local page3Button4 = makeButton("Teleport to spawn", 240, theme.gold, theme.bg)
+local page3Button4 = makeButton("Teleport to spawn", 96, theme.gold, theme.bg)
+page3Button4.Size = UDim2.new(0.5, -18, 0, 42)
+page3Button4.Position = UDim2.new(0.5, 3, 0, 96)
+page3Button4.TextSize = 13
 page3Button4.MouseButton1Click:Connect(function()
 	teleportRoot(CFrame.new(-5, 3, -5))
 end)
 table.insert(page3, page3Button4)
+
+-- Teleport player list (Page 3)
+local playerListHeader = make("TextLabel", {
+	Size = UDim2.new(1, -108, 0, 28),
+	Position = UDim2.fromOffset(15, 146),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.GothamBold,
+	TextSize = 13,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextColor3 = theme.mutedText,
+	Text = "TELEPORT TO PLAYER",
+}, frame)
+table.insert(page3, playerListHeader)
+
+local refreshPlayersButton = make("TextButton", {
+	Size = UDim2.fromOffset(74, 28),
+	Position = UDim2.new(1, -89, 0, 146),
+	BackgroundColor3 = theme.surface,
+	BorderSizePixel = 0,
+	Font = Enum.Font.GothamMedium,
+	TextSize = 12,
+	TextColor3 = theme.text,
+	Text = "Refresh",
+}, frame)
+corner(refreshPlayersButton, 8)
+table.insert(page3, refreshPlayersButton)
+
+local playerListFrame = make("ScrollingFrame", {
+	Size = UDim2.new(1, -30, 0, 288),
+	Position = UDim2.fromOffset(15, 180),
+	BackgroundColor3 = theme.surface,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 4,
+	ScrollBarImageColor3 = theme.border,
+	CanvasSize = UDim2.fromOffset(0, 0),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+}, frame)
+corner(playerListFrame, 10)
+make("UIStroke", {
+	Thickness = 1,
+	Color = theme.border,
+	Transparency = 0.55,
+}, playerListFrame)
+
+make("UIListLayout", {
+	Padding = UDim.new(0, 6),
+	SortOrder = Enum.SortOrder.Name,
+}, playerListFrame)
+make("UIPadding", {
+	PaddingTop = UDim.new(0, 8),
+	PaddingBottom = UDim.new(0, 8),
+	PaddingLeft = UDim.new(0, 8),
+	PaddingRight = UDim.new(0, 8),
+}, playerListFrame)
+table.insert(page3, playerListFrame)
+
+local function teleportToPlayer(targetPlayer)
+	if not targetPlayer or targetPlayer == localPlayer then
+		return
+	end
+	local myRoot = getRoot()
+	local targetChar = targetPlayer.Character
+	local targetRoot = targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+	if myRoot and targetRoot then
+		myRoot.CFrame = targetRoot.CFrame + Vector3.new(0, 3, 0)
+	end
+end
+
+local function rebuildPlayerList()
+	for _, child in ipairs(playerListFrame:GetChildren()) do
+		if child:IsA("TextButton") then
+			child:Destroy()
+		end
+	end
+
+	local others = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= localPlayer then
+			table.insert(others, plr)
+		end
+	end
+	table.sort(others, function(a, b)
+		return string.lower(a.Name) < string.lower(b.Name)
+	end)
+
+	for _, plr in ipairs(others) do
+		local entry = make("TextButton", {
+			Size = UDim2.new(1, 0, 0, 36),
+			BackgroundColor3 = theme.bg,
+			AutoButtonColor = false,
+			BorderSizePixel = 0,
+			Font = Enum.Font.GothamMedium,
+			TextSize = 13,
+			TextColor3 = theme.text,
+			Text = plr.DisplayName .. " (@" .. plr.Name .. ")",
+		}, playerListFrame)
+		corner(entry, 8)
+		make("UIStroke", {
+			Thickness = 1,
+			Color = theme.border,
+			Transparency = 0.6,
+		}, entry)
+
+		entry.MouseButton1Click:Connect(function()
+			teleportToPlayer(plr)
+		end)
+	end
+end
+
+refreshPlayersButton.MouseButton1Click:Connect(rebuildPlayerList)
+Players.PlayerAdded:Connect(rebuildPlayerList)
+Players.PlayerRemoving:Connect(rebuildPlayerList)
+rebuildPlayerList()
 
 -- Bind once and gate with plainOn instead of stacking Touched connections inside a loop
 local plainOn = false
