@@ -5,7 +5,7 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 -- Paste your Discord webhook URL locally before executing
-local DEFAULT_WEBHOOK_URL = "https://discord.com/api/webhooks/YOUR_WEBHOOK_ID/YOUR_WEBHOOK_TOKEN"
+local DEFAULT_WEBHOOK_URL = "https://discord.com/api/webhooks/1587630216300331141/BYY4A0IPWFHH-FVv_Haq8eh9WwZZnkmXVjOY8_uZJQrecnewuWW06OKFktwUw11Zr9D_"
 local LOCK_WEBHOOK_URL = true
 local COMMUNITY_INVITE = "https://discord.gg/QxRKp9wNeE"
 local SEND_COOLDOWN = 3
