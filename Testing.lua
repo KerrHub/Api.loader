@@ -1,4 +1,3 @@
--- Kerr hub Black & White Aesthetic Script Loader (Standalone Luau UI + Unique Loading Typography)
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -14,9 +13,9 @@ local CurrentPlaceId = game.PlaceId
 local Config = {
 	FolderName = "Kerr hub",
 	HubName = "Kerr hub",
-	Subtitle = "monochrome loader",
+	Subtitle = "LOADER",
 	LoadingFontStyle = "editorial", -- "editorial" | "cyber" | "classic"
-	LoadingCardScale = 1.08, -- Extra scale multiplier for the loading card
+	LoadingCardScale = 1.16, -- Extra scale multiplier for the loading card
 	FallbackLoadingDuration = 2.5, -- Used if audio length cannot be read
 	MaxLoadingDuration = 25, -- Safety cap so loading never hangs forever
 	LoadingAudioUrl = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/main/kerrhub_brand_bhd1_audio.ogg",
@@ -325,7 +324,7 @@ local function applyTracking(label, spacing)
 	end)
 end
 
--- Audio-synced loading screen (larger card + unique typography)
+-- Audio-synced loading screen (extra-large card + unique typography)
 local function createLoadingScreen(titleText, subtitleText)
 	local parentGui = getGuiParent()
 	if not parentGui then
@@ -360,17 +359,17 @@ local function createLoadingScreen(titleText, subtitleText)
 	card.Name = "Card"
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
 	card.Position = UDim2.fromScale(0.5, 0.5)
-	card.Size = UDim2.fromOffset(580, 300)
+	card.Size = UDim2.fromOffset(650, 340)
 	card.BackgroundColor3 = Color3.fromRGB(11, 11, 15)
 	card.BackgroundTransparency = 1
 	card.BorderSizePixel = 0
 	card.Parent = gui
-	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 26)
+	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 28)
 
 	local rim = Instance.new("UIStroke")
 	rim.Color = Color3.new(1, 1, 1)
 	rim.Transparency = 1
-	rim.Thickness = 1.2
+	rim.Thickness = 1.3
 	rim.Parent = card
 
 	local zoom = Instance.new("UIScale")
@@ -413,21 +412,21 @@ local function createLoadingScreen(titleText, subtitleText)
 	makeLabel(
 		"Word",
 		string.upper(titleText or Config.HubName),
-		34,
+		38,
 		Color3.fromRGB(250, 249, 245),
 		fonts.word,
-		UDim2.fromOffset(42, 32),
+		UDim2.fromOffset(48, 36),
 		nil,
 		fonts.wordSpacing,
-		{ Color = Color3.fromRGB(255, 255, 255), Thickness = 0.65, MaxAlpha = 0.35 }
+		{ Color = Color3.fromRGB(255, 255, 255), Thickness = 0.7, MaxAlpha = 0.35 }
 	)
 	makeLabel(
 		"Sub",
 		string.upper(subtitleText or Config.Subtitle),
-		12,
+		13,
 		Color3.fromRGB(175, 175, 186),
 		fonts.sub,
-		UDim2.fromOffset(44, 74),
+		UDim2.fromOffset(50, 82),
 		nil,
 		fonts.subSpacing,
 		nil
@@ -436,24 +435,24 @@ local function createLoadingScreen(titleText, subtitleText)
 	local status = makeLabel(
 		"Status",
 		"Getting the hub ready",
-		20,
+		22,
 		Color3.fromRGB(245, 244, 239),
 		fonts.status,
-		UDim2.fromOffset(42, 114),
+		UDim2.fromOffset(48, 128),
 		nil,
 		fonts.statusSpacing,
 		nil
 	)
-	local detail = makeLabel("Detail", "", 13, Color3.fromRGB(169, 168, 180), fonts.detail, UDim2.fromOffset(42, 146), {
+	local detail = makeLabel("Detail", "", 14, Color3.fromRGB(169, 168, 180), fonts.detail, UDim2.fromOffset(48, 164), {
 		AutomaticSize = Enum.AutomaticSize.None,
-		Size = UDim2.new(1, -84, 0, 18),
+		Size = UDim2.new(1, -96, 0, 20),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
 
 	local track = Instance.new("Frame")
 	track.Name = "Track"
-	track.Position = UDim2.fromOffset(42, 192)
-	track.Size = UDim2.new(1, -84, 0, 6)
+	track.Position = UDim2.fromOffset(48, 216)
+	track.Size = UDim2.new(1, -96, 0, 7)
 	track.BackgroundColor3 = Color3.new(1, 1, 1)
 	track.BackgroundTransparency = 1
 	track.BorderSizePixel = 0
@@ -469,10 +468,10 @@ local function createLoadingScreen(titleText, subtitleText)
 	fill.Parent = track
 	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
 
-	local count = makeLabel("Count", "0%", 13, Color3.fromRGB(169, 168, 180), fonts.count, UDim2.fromOffset(42, 212))
-	local foot = makeLabel("Foot", "Synced with loading audio", 14, Color3.fromRGB(140, 140, 154), fonts.foot, UDim2.fromOffset(42, 250))
+	local count = makeLabel("Count", "0%", 14, Color3.fromRGB(169, 168, 180), fonts.count, UDim2.fromOffset(48, 240))
+	local foot = makeLabel("Foot", "Synced with loading audio", 15, Color3.fromRGB(140, 140, 154), fonts.foot, UDim2.fromOffset(48, 284))
 
-	local cardScale = tonumber(Config.LoadingCardScale) or 1.08
+	local cardScale = tonumber(Config.LoadingCardScale) or 1.16
 	local view = { goal = 0, shown = 0, alpha = 0, leaving = false, gui = gui, sound = sound }
 	local conn
 	conn = RunService.RenderStepped:Connect(function(dt)
@@ -480,7 +479,7 @@ local function createLoadingScreen(titleText, subtitleText)
 		view.shown += (view.goal - view.shown) * math.min(1, dt * 9)
 		local a = view.alpha
 		local cam = workspace.CurrentCamera
-		local fit = cam and math.clamp(math.min(cam.ViewportSize.Y / 820, cam.ViewportSize.X / 660), 0.65, 1.35) or 1
+		local fit = cam and math.clamp(math.min(cam.ViewportSize.Y / 780, cam.ViewportSize.X / 720), 0.68, 1.42) or 1
 		zoom.Scale = fit * cardScale * (0.965 + 0.035 * a)
 		shade.BackgroundTransparency = 1 - 0.55 * a
 		card.BackgroundTransparency = 1 - 0.98 * a
