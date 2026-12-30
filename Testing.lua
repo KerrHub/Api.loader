@@ -1,4 +1,4 @@
--- Kerr hub Black & White Aesthetic Script Loader (Standalone Luau UI + Audio-Synced Loading on Matched Game)
+-- Kerr hub Black & White Aesthetic Script Loader (Standalone Luau UI + Animated Supported Games Marquee)
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -275,8 +275,8 @@ local function startLoadingAudio()
 	return sound, stopAndDestroy
 end
 
--- Audio-synced loading screen (larger card)
-local function createLoadingScreen(titleText, subtitleText)
+-- Audio-synced loading screen with unique animated supported-games marquee
+local function createLoadingScreen(titleText, subtitleText, activeGameName)
 	local parentGui = getGuiParent()
 	if not parentGui then
 		return nil
@@ -309,10 +309,11 @@ local function createLoadingScreen(titleText, subtitleText)
 	card.Name = "Card"
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
 	card.Position = UDim2.fromScale(0.5, 0.5)
-	card.Size = UDim2.fromOffset(580, 300)
+	card.Size = UDim2.fromOffset(580, 364)
 	card.BackgroundColor3 = Color3.fromRGB(11, 11, 15)
 	card.BackgroundTransparency = 1
 	card.BorderSizePixel = 0
+	card.ClipsDescendants = true
 	card.Parent = gui
 	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 26)
 
@@ -349,19 +350,69 @@ local function createLoadingScreen(titleText, subtitleText)
 		return lbl
 	end
 
-	makeLabel("Word", string.upper(titleText or Config.HubName), 32, Color3.fromRGB(245, 244, 239), Enum.Font.GothamBold, UDim2.fromOffset(42, 34))
-	makeLabel("Sub", string.upper(subtitleText or Config.Subtitle), 13, Color3.fromRGB(165, 165, 174), Enum.Font.GothamMedium, UDim2.fromOffset(44, 72))
+	makeLabel("Word", string.upper(titleText or Config.HubName), 32, Color3.fromRGB(245, 244, 239), Enum.Font.GothamBold, UDim2.fromOffset(42, 28))
+	makeLabel("Sub", string.upper(subtitleText or Config.Subtitle), 13, Color3.fromRGB(165, 165, 174), Enum.Font.GothamMedium, UDim2.fromOffset(44, 64))
 
-	local status = makeLabel("Status", "Getting the hub ready", 20, Color3.fromRGB(245, 244, 239), Enum.Font.GothamMedium, UDim2.fromOffset(42, 114))
-	local detail = makeLabel("Detail", "", 13, Color3.fromRGB(169, 168, 180), Enum.Font.Code, UDim2.fromOffset(42, 146), {
+	local status = makeLabel("Status", "Getting the hub ready", 19, Color3.fromRGB(245, 244, 239), Enum.Font.GothamMedium, UDim2.fromOffset(42, 102))
+	local detail = makeLabel("Detail", "", 13, Color3.fromRGB(169, 168, 180), Enum.Font.Code, UDim2.fromOffset(42, 130), {
 		AutomaticSize = Enum.AutomaticSize.None,
 		Size = UDim2.new(1, -84, 0, 18),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
 
+	-- Unique Animated Supported Games Marquee Strip
+	local rosterHeader = makeLabel("RosterLabel", "SUPPORTED ROSTER  //  " .. tostring(#Config.Games) .. " TITLES", 10, Color3.fromRGB(145, 145, 158), Enum.Font.GothamBold, UDim2.fromOffset(42, 162))
+
+	local marqueeClip = Instance.new("Frame")
+	marqueeClip.Name = "MarqueeClip"
+	marqueeClip.Position = UDim2.fromOffset(42, 182)
+	marqueeClip.Size = UDim2.new(1, -84, 0, 44)
+	marqueeClip.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
+	marqueeClip.BackgroundTransparency = 0.25
+	marqueeClip.BorderSizePixel = 0
+	marqueeClip.ClipsDescendants = true
+	marqueeClip.Parent = card
+	Instance.new("UICorner", marqueeClip).CornerRadius = UDim.new(0, 12)
+
+	local marqueeStroke = Instance.new("UIStroke")
+	marqueeStroke.Color = Color3.fromRGB(255, 255, 255)
+	marqueeStroke.Transparency = 0.86
+	marqueeStroke.Thickness = 1
+	marqueeStroke.Parent = marqueeClip
+
+	local marqueeTrack = Instance.new("Frame")
+	marqueeTrack.Name = "Track"
+	marqueeTrack.Size = UDim2.fromOffset(1800, 44)
+	marqueeTrack.Position = UDim2.fromOffset(0, 0)
+	marqueeTrack.BackgroundTransparency = 1
+	marqueeTrack.Parent = marqueeClip
+
+	local pillLabels = {}
+	local cursorX = 8
+	for repeatPass = 1, 2 do
+		for _, g in ipairs(Config.Games) do
+			local isActive = (activeGameName ~= nil and g.Name == activeGameName)
+			local labelText = isActive and ("◆ " .. string.upper(g.Name) .. " [ACTIVE]") or ("◇ " .. string.upper(g.Name))
+			local pill = Instance.new("TextLabel")
+			pill.BackgroundColor3 = isActive and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(26, 26, 34)
+			pill.BackgroundTransparency = isActive and 0 or 0.15
+			pill.TextColor3 = isActive and Color3.fromRGB(10, 10, 12) or Color3.fromRGB(228, 228, 236)
+			pill.Font = isActive and Enum.Font.GothamBold or Enum.Font.GothamMedium
+			pill.TextSize = 11
+			pill.Text = "  " .. labelText .. "  "
+			pill.Size = UDim2.fromOffset(math.max(120, #labelText * 8 + 26), 28)
+			pill.Position = UDim2.fromOffset(cursorX, 8)
+			pill.Parent = marqueeTrack
+			Instance.new("UICorner", pill).CornerRadius = UDim.new(1, 0)
+			table.insert(pillLabels, { pill = pill, isActive = isActive })
+			cursorX += pill.Size.X.Offset + 10
+		end
+	end
+	local loopWidth = math.max(200, cursorX / 2)
+
 	local track = Instance.new("Frame")
 	track.Name = "Track"
-	track.Position = UDim2.fromOffset(42, 192)
+	track.Position = UDim2.fromOffset(42, 248)
 	track.Size = UDim2.new(1, -84, 0, 6)
 	track.BackgroundColor3 = Color3.new(1, 1, 1)
 	track.BackgroundTransparency = 1
@@ -378,13 +429,15 @@ local function createLoadingScreen(titleText, subtitleText)
 	fill.Parent = track
 	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
 
-	local count = makeLabel("Count", "0%", 13, Color3.fromRGB(169, 168, 180), Enum.Font.Code, UDim2.fromOffset(42, 212))
-	local foot = makeLabel("Foot", "Synced with loading audio", 13, Color3.fromRGB(120, 120, 132), Enum.Font.Gotham, UDim2.fromOffset(42, 252))
+	local count = makeLabel("Count", "0%", 13, Color3.fromRGB(169, 168, 180), Enum.Font.Code, UDim2.fromOffset(42, 268))
+	local foot = makeLabel("Foot", "Synced with loading audio", 13, Color3.fromRGB(120, 120, 132), Enum.Font.Gotham, UDim2.fromOffset(42, 314))
 
 	local cardScale = tonumber(Config.LoadingCardScale) or 1.08
 	local view = { goal = 0, shown = 0, alpha = 0, leaving = false, gui = gui, sound = sound }
+	local clock = 0
 	local conn
 	conn = RunService.RenderStepped:Connect(function(dt)
+		clock += dt
 		view.alpha += ((view.leaving and 0 or 1) - view.alpha) * math.min(1, dt * 12)
 		view.shown += (view.goal - view.shown) * math.min(1, dt * 9)
 		local a = view.alpha
@@ -394,11 +447,25 @@ local function createLoadingScreen(titleText, subtitleText)
 		shade.BackgroundTransparency = 1 - 0.55 * a
 		card.BackgroundTransparency = 1 - 0.98 * a
 		rim.Transparency = 1 - 0.14 * a
+		marqueeClip.BackgroundTransparency = 1 - 0.78 * a
+		marqueeStroke.Transparency = 1 - 0.18 * a
 		track.BackgroundTransparency = 1 - 0.12 * a
 		fill.BackgroundTransparency = 1 - a
 		fill.Size = UDim2.fromScale(math.clamp(view.shown, 0, 1), 1)
 		for _, lbl in ipairs(texts) do
 			lbl.TextTransparency = 1 - a
+		end
+
+		local scrollX = -((clock * 54) % loopWidth)
+		marqueeTrack.Position = UDim2.fromOffset(scrollX, 0)
+		for idx, item in ipairs(pillLabels) do
+			local wave = 0.5 + 0.5 * math.sin(clock * 3.2 - idx * 0.55)
+			item.pill.TextTransparency = 1 - a
+			if item.isActive then
+				item.pill.BackgroundTransparency = 1 - a
+			else
+				item.pill.BackgroundTransparency = 1 - (0.55 + 0.35 * wave) * a
+			end
 		end
 	end)
 
@@ -427,8 +494,8 @@ local function createLoadingScreen(titleText, subtitleText)
 	return view
 end
 
-local function playAudioSyncedLoading(titleText, subtitleText, statusText, detailText)
-	local view = createLoadingScreen(titleText, subtitleText)
+local function playAudioSyncedLoading(titleText, subtitleText, statusText, detailText, activeGameName)
+	local view = createLoadingScreen(titleText, subtitleText, activeGameName)
 	if not view then
 		return
 	end
@@ -502,7 +569,8 @@ local function executeGameScript(gameInfo, buttonRef, showLoadingFirst)
 				Config.HubName,
 				tostring(gameInfo.Name),
 				"Matched game found",
-				"Loading " .. tostring(gameInfo.Name)
+				"Loading " .. tostring(gameInfo.Name),
+				tostring(gameInfo.Name)
 			)
 		end
 
@@ -1004,6 +1072,6 @@ end)
 
 -- Play loading screen synced to audio length, then open hub (and stop audio on close)
 task.spawn(function()
-	playAudioSyncedLoading(Config.HubName, Config.Subtitle, "Getting the hub ready", "Syncing with audio")
+	playAudioSyncedLoading(Config.HubName, Config.Subtitle, "Getting the hub ready", "Syncing with audio", nil)
 	setHubVisible(true)
 end)
