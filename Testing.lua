@@ -1,4 +1,4 @@
--- Kerr hub Black & White Aesthetic Script Loader (Standalone Luau UI + Loading Screen Audio)
+-- Kerr hub Black & White Aesthetic Script Loader (Standalone Luau UI + Audio-Synced Loading on Matched Game)
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -15,7 +15,8 @@ local Config = {
 	FolderName = "Kerr hub",
 	HubName = "Kerr hub",
 	Subtitle = "monochrome loader",
-	LoadingDuration = 1.6, -- Seconds to show the loading screen before opening the hub
+	FallbackLoadingDuration = 2.5, -- Used if audio length cannot be read
+	MaxLoadingDuration = 25, -- Safety cap so loading never hangs forever
 	LoadingAudioUrl = "https://raw.githubusercontent.com/KerrHub/Kerrhub.png/main/kerrhub_brand_bhd1_audio.ogg",
 	LoadingAudioFile = "kerrhub_brand_bhd1_audio.ogg",
 	LoadingAudioVolume = 0.7,
@@ -159,56 +160,122 @@ local function getGuiParent()
 	return nil
 end
 
+-- Temp asset resolver for images & audio (with raw URL fallback)
+local function ensureFolder()
+	if typeof(makefolder) == "function" then
+		pcall(function()
+			if not (typeof(isfolder) == "function" and isfolder(Config.FolderName)) then
+				makefolder(Config.FolderName)
+			end
+		end)
+	end
+end
+
+local AssetCache = {}
+local function resolveAsset(url, fileName)
+	if type(url) ~= "string" or url == "" then
+		return ""
+	end
+	if AssetCache[url] then
+		return AssetCache[url]
+	end
+	if string.match(url, "^rbxassetid://") or tonumber(url) then
+		local id = tonumber(url) and ("rbxassetid://" .. url) or url
+		AssetCache[url] = id
+		return id
+	end
+	if typeof(getcustomasset) == "function" and typeof(writefile) == "function" and typeof(game.HttpGet) == "function" then
+		ensureFolder()
+		local filePath = Config.FolderName .. "/" .. tostring(fileName)
+		local ok, assetId = pcall(function()
+			if typeof(isfile) == "function" and isfile(filePath) then
+				return getcustomasset(filePath)
+			end
+			local bytes = game:HttpGet(url)
+			if type(bytes) == "string" and #bytes > 0 then
+				writefile(filePath, bytes)
+				return getcustomasset(filePath)
+			end
+			return nil
+		end)
+		if ok and type(assetId) == "string" and assetId ~= "" then
+			AssetCache[url] = assetId
+			return assetId
+		end
+	end
+	AssetCache[url] = url
+	return url
+end
+
+local function applyImage(imageObject, url, fileName, fallbackUrl)
+	if not imageObject then
+		return
+	end
+	if fallbackUrl and fallbackUrl ~= "" then
+		imageObject.Image = fallbackUrl
+	end
+	if not url or url == "" then
+		return
+	end
+	task.spawn(function()
+		local resolved = resolveAsset(url, fileName)
+		if imageObject and imageObject.Parent and resolved and resolved ~= "" then
+			imageObject.Image = resolved
+		end
+	end)
+end
+
 -- Temp audio player for loading screen only (stops and destroys on close)
 local function startLoadingAudio()
 	local url = Config.LoadingAudioUrl
 	if type(url) ~= "string" or url == "" then
-		return nil
+		return nil, nil
 	end
 
-	local soundId = nil
-	if string.match(url, "^rbxassetid://") or tonumber(url) then
-		soundId = tonumber(url) and ("rbxassetid://" .. url) or url
-	elseif typeof(getcustomasset) == "function" and typeof(writefile) == "function" and typeof(game.HttpGet) == "function" then
-		local ok, asset = pcall(function()
-			if typeof(makefolder) == "function" and (not (typeof(isfolder) == "function") or not isfolder(Config.FolderName)) then
-				pcall(makefolder, Config.FolderName)
-			end
-			local bytes = game:HttpGet(url)
-			local path = Config.FolderName .. "/" .. tostring(Config.LoadingAudioFile or "loading_audio.ogg")
-			writefile(path, bytes)
-			return getcustomasset(path)
-		end)
-		if ok and type(asset) == "string" and asset ~= "" then
-			soundId = asset
-		end
-	end
-
-	if not soundId then
-		return nil
+	local soundId = resolveAsset(url, Config.LoadingAudioFile or "kerrhub_brand_bhd1_audio.ogg")
+	if type(soundId) ~= "string" or soundId == "" then
+		return nil, nil
 	end
 
 	local sound = Instance.new("Sound")
 	sound.Name = "KerrHubLoadingAudio"
 	sound.SoundId = soundId
 	sound.Volume = tonumber(Config.LoadingAudioVolume) or 0.7
-	sound.Looped = true
+	sound.Looped = false
 	sound.Parent = SoundService
+
+	if not sound.IsLoaded then
+		local loaded = false
+		local conn = sound.Loaded:Connect(function()
+			loaded = true
+		end)
+		local t0 = os.clock()
+		while not loaded and (os.clock() - t0) < 2.5 do
+			task.wait(0.05)
+		end
+		if conn then
+			conn:Disconnect()
+		end
+	end
 
 	pcall(function()
 		sound:Play()
 	end)
 
-	return function()
+	local function stopAndDestroy()
 		pcall(function()
 			sound:Stop()
 		end)
-		sound:Destroy()
+		if sound and sound.Parent then
+			sound:Destroy()
+		end
 	end
+
+	return sound, stopAndDestroy
 end
 
--- Loading screen only (no hub file-cache/updater system)
-local function createLoadingScreen()
+-- Audio-synced loading screen
+local function createLoadingScreen(titleText, subtitleText)
 	local parentGui = getGuiParent()
 	if not parentGui then
 		return nil
@@ -219,7 +286,7 @@ local function createLoadingScreen()
 		old:Destroy()
 	end
 
-	local stopAudio = startLoadingAudio()
+	local sound, stopAudio = startLoadingAudio()
 
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "KerrHubLoadingScreen"
@@ -281,8 +348,8 @@ local function createLoadingScreen()
 		return lbl
 	end
 
-	makeLabel("Word", string.upper(Config.HubName), 26, Color3.fromRGB(245, 244, 239), Enum.Font.GothamBold, UDim2.fromOffset(36, 30))
-	makeLabel("Sub", string.upper(Config.Subtitle), 11, Color3.fromRGB(165, 165, 174), Enum.Font.GothamMedium, UDim2.fromOffset(38, 60))
+	makeLabel("Word", string.upper(titleText or Config.HubName), 26, Color3.fromRGB(245, 244, 239), Enum.Font.GothamBold, UDim2.fromOffset(36, 30))
+	makeLabel("Sub", string.upper(subtitleText or Config.Subtitle), 11, Color3.fromRGB(165, 165, 174), Enum.Font.GothamMedium, UDim2.fromOffset(38, 60))
 
 	local status = makeLabel("Status", "Getting the hub ready", 17, Color3.fromRGB(245, 244, 239), Enum.Font.GothamMedium, UDim2.fromOffset(36, 94))
 	local detail = makeLabel("Detail", "", 12, Color3.fromRGB(169, 168, 180), Enum.Font.Code, UDim2.fromOffset(36, 121), {
@@ -311,9 +378,9 @@ local function createLoadingScreen()
 	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
 
 	local count = makeLabel("Count", "0%", 12, Color3.fromRGB(169, 168, 180), Enum.Font.Code, UDim2.fromOffset(36, 171))
-	local foot = makeLabel("Foot", "Starting loader...", 12, Color3.fromRGB(120, 120, 132), Enum.Font.Gotham, UDim2.fromOffset(36, 204))
+	local foot = makeLabel("Foot", "Synced with loading audio", 12, Color3.fromRGB(120, 120, 132), Enum.Font.Gotham, UDim2.fromOffset(36, 204))
 
-	local view = { goal = 0, shown = 0, alpha = 0, leaving = false, gui = gui }
+	local view = { goal = 0, shown = 0, alpha = 0, leaving = false, gui = gui, sound = sound }
 	local conn
 	conn = RunService.RenderStepped:Connect(function(dt)
 		view.alpha += ((view.leaving and 0 or 1) - view.alpha) * math.min(1, dt * 12)
@@ -358,6 +425,50 @@ local function createLoadingScreen()
 	return view
 end
 
+local function playAudioSyncedLoading(titleText, subtitleText, statusText, detailText)
+	local view = createLoadingScreen(titleText, subtitleText)
+	if not view then
+		return
+	end
+
+	local sound = view.sound
+	local ended = false
+	local endedConn = nil
+	if sound then
+		endedConn = sound.Ended:Connect(function()
+			ended = true
+		end)
+	end
+
+	local maxDur = math.max(0.5, tonumber(Config.MaxLoadingDuration) or 25)
+	local fallbackDur = math.max(0.3, tonumber(Config.FallbackLoadingDuration) or 2.5)
+	local startClock = os.clock()
+
+	view.say(statusText or "Getting the hub ready", detailText or "Syncing with audio")
+	while not ended do
+		local elapsed = os.clock() - startClock
+		local length = (sound and sound.TimeLength and sound.TimeLength > 0.2) and sound.TimeLength or fallbackDur
+		local targetDur = math.min(maxDur, length)
+		local pct = math.min(1, elapsed / targetDur)
+		view.setGoal(pct)
+
+		if pct > 0.7 then
+			view.say("Starting", "")
+		end
+		if elapsed >= targetDur then
+			break
+		end
+		task.wait(0.05)
+	end
+
+	if endedConn then
+		endedConn:Disconnect()
+	end
+	view.setGoal(1)
+	task.wait(0.2)
+	view.close()
+end
+
 local ScreenGui = nil
 local isExecutingScript = false
 
@@ -367,7 +478,7 @@ local function destroyLoader()
 	end
 end
 
-local function executeGameScript(gameInfo, buttonRef)
+local function executeGameScript(gameInfo, buttonRef, showLoadingFirst)
 	if isExecutingScript or not gameInfo or typeof(gameInfo.OnRun) ~= "function" then
 		return
 	end
@@ -384,6 +495,15 @@ local function executeGameScript(gameInfo, buttonRef)
 	end
 
 	task.spawn(function()
+		if showLoadingFirst then
+			playAudioSyncedLoading(
+				Config.HubName,
+				tostring(gameInfo.Name),
+				"Matched game found",
+				"Loading " .. tostring(gameInfo.Name)
+			)
+		end
+
 		local ok, err = pcall(gameInfo.OnRun)
 		if ok then
 			destroyLoader()
@@ -404,9 +524,9 @@ local function executeGameScript(gameInfo, buttonRef)
 	end)
 end
 
--- Fast path: execute immediately on matched game
+-- Matched game path: show audio-synced loading screen first, then run game script
 if Config.AutoRunMatchedPlace and hasMatchedGame and matchedGame then
-	executeGameScript(matchedGame, nil)
+	executeGameScript(matchedGame, nil, true)
 	return
 end
 
@@ -458,7 +578,7 @@ BackgroundImage.Size = UDim2.fromScale(1, 1)
 BackgroundImage.Position = UDim2.fromScale(0, 0)
 BackgroundImage.BackgroundTransparency = 1
 BackgroundImage.BorderSizePixel = 0
-BackgroundImage.Image = Config.BackgroundUrl
+BackgroundImage.Image = ""
 BackgroundImage.ImageColor3 = Color3.fromRGB(220, 220, 225)
 BackgroundImage.ScaleType = Enum.ScaleType.Crop
 BackgroundImage.ZIndex = 0
@@ -501,7 +621,7 @@ BrandLogo.Size = UDim2.fromOffset(38, 38)
 BrandLogo.Position = UDim2.fromOffset(16, 12)
 BrandLogo.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 BrandLogo.BorderSizePixel = 0
-BrandLogo.Image = Config.LogoUrl
+BrandLogo.Image = ""
 BrandLogo.ScaleType = Enum.ScaleType.Crop
 BrandLogo.ZIndex = 4
 BrandLogo.Parent = TopBar
@@ -698,15 +818,17 @@ for i, gameInfo in ipairs(Config.Games) do
 	Card.Parent = GridHolder
 	Instance.new("UICorner", Card).CornerRadius = UDim.new(0, 12)
 
+	local assetSlug = gameInfo.PlaceId and tostring(gameInfo.PlaceId) or ("name_" .. tostring(i))
 	local Icon = Instance.new("ImageLabel")
 	Icon.Size = UDim2.fromOffset(50, 50)
 	Icon.Position = UDim2.fromOffset(14, 14)
 	Icon.BackgroundColor3 = Color3.fromRGB(12, 12, 14)
-	Icon.Image = gameInfo.IconUrl
+	Icon.Image = ""
 	Icon.ScaleType = Enum.ScaleType.Crop
 	Icon.ZIndex = 6
 	Icon.Parent = Card
 	Instance.new("UICorner", Icon).CornerRadius = UDim.new(0, 10)
+	applyImage(Icon, gameInfo.IconUrl, "game_" .. assetSlug .. ".jpeg", Config.LogoUrl)
 
 	local GameTitle = Instance.new("TextLabel")
 	GameTitle.Size = UDim2.new(1, -82, 0, 24)
@@ -753,7 +875,7 @@ for i, gameInfo in ipairs(Config.Games) do
 	Instance.new("UICorner", RunButton).CornerRadius = UDim.new(0, 8)
 
 	RunButton.MouseButton1Click:Connect(function()
-		executeGameScript(gameInfo, RunButton)
+		executeGameScript(gameInfo, RunButton, false)
 	end)
 
 	table.insert(builtCards, {
@@ -838,7 +960,7 @@ FloatingToggle.Size = UDim2.fromOffset(54, 54)
 FloatingToggle.Position = UDim2.new(0, 20, 0.5, -27)
 FloatingToggle.BackgroundColor3 = Color3.fromRGB(14, 14, 17)
 FloatingToggle.BorderSizePixel = 0
-FloatingToggle.Image = Config.LogoUrl
+FloatingToggle.Image = ""
 FloatingToggle.ScaleType = Enum.ScaleType.Crop
 FloatingToggle.AutoButtonColor = false
 FloatingToggle.Active = true
@@ -851,6 +973,11 @@ ToggleStroke.Color = Color3.fromRGB(255, 255, 255)
 ToggleStroke.Transparency = 0.2
 ToggleStroke.Thickness = 1.5
 ToggleStroke.Parent = FloatingToggle
+
+-- Apply logo, background, and panel toggle icon
+applyImage(BrandLogo, Config.LogoUrl, "kerr_hub_logo.jpeg", Config.LogoUrl)
+applyImage(FloatingToggle, Config.LogoUrl, "kerr_hub_logo.jpeg", Config.LogoUrl)
+applyImage(BackgroundImage, Config.BackgroundUrl, "kerr_hub_bg.jpeg", Config.BackgroundUrl)
 
 local function setHubVisible(state)
 	MainFrame.Visible = state
@@ -873,24 +1000,8 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	end
 end)
 
--- Play loading screen once, then open hub (and stop audio on close)
+-- Play loading screen synced to audio length, then open hub (and stop audio on close)
 task.spawn(function()
-	local view = createLoadingScreen()
-	if view then
-		local dur = math.max(0.3, tonumber(Config.LoadingDuration) or 1.6)
-		local elapsed = 0
-		view.say("Getting the hub ready", "Preparing UI")
-		while elapsed < dur do
-			elapsed += task.wait(0.05)
-			local pct = math.min(1, elapsed / dur)
-			view.setGoal(pct)
-			if pct > 0.65 then
-				view.say("Starting", "")
-			end
-		end
-		view.setGoal(1)
-		task.wait(0.2)
-		view.close()
-	end
+	playAudioSyncedLoading(Config.HubName, Config.Subtitle, "Getting the hub ready", "Syncing with audio")
 	setHubVisible(true)
 end)
