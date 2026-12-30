@@ -1,4 +1,4 @@
--- Kerr hub Black & White Aesthetic Script Loader (Standalone Luau UI + Audio-Synced Loading + Supported Games List)
+-- Kerr hub Black & White Aesthetic Script Loader (Standalone Luau UI + Unique Loading Typography)
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -14,7 +14,8 @@ local CurrentPlaceId = game.PlaceId
 local Config = {
 	FolderName = "Kerr hub",
 	HubName = "Kerr hub",
-	Subtitle = "loader",
+	Subtitle = "monochrome loader",
+	LoadingFontStyle = "editorial", -- "editorial" | "cyber" | "classic"
 	LoadingCardScale = 1.08, -- Extra scale multiplier for the loading card
 	FallbackLoadingDuration = 2.5, -- Used if audio length cannot be read
 	MaxLoadingDuration = 25, -- Safety cap so loading never hangs forever
@@ -80,6 +81,46 @@ local Config = {
 		},
 	},
 }
+
+local LoadingFontPresets = {
+	editorial = {
+		word = Enum.Font.Antique,
+		sub = Enum.Font.Michroma,
+		status = Enum.Font.GothamBold,
+		detail = Enum.Font.RobotoMono,
+		count = Enum.Font.RobotoMono,
+		foot = Enum.Font.PermanentMarker,
+		wordSpacing = 4,
+		subSpacing = 3,
+		statusSpacing = 1,
+	},
+	cyber = {
+		word = Enum.Font.Michroma,
+		sub = Enum.Font.Code,
+		status = Enum.Font.GothamBold,
+		detail = Enum.Font.Code,
+		count = Enum.Font.Code,
+		foot = Enum.Font.RobotoMono,
+		wordSpacing = 3,
+		subSpacing = 2,
+		statusSpacing = 1,
+	},
+	classic = {
+		word = Enum.Font.GothamBold,
+		sub = Enum.Font.GothamMedium,
+		status = Enum.Font.GothamMedium,
+		detail = Enum.Font.Code,
+		count = Enum.Font.Code,
+		foot = Enum.Font.Gotham,
+		wordSpacing = 1,
+		subSpacing = 1,
+		statusSpacing = 0,
+	},
+}
+
+local function getLoadingFonts()
+	return LoadingFontPresets[string.lower(tostring(Config.LoadingFontStyle or "editorial"))] or LoadingFontPresets.editorial
+end
 
 local cachedCurrentGameName = nil
 local hasFetchedGameName = false
@@ -275,21 +316,17 @@ local function startLoadingAudio()
 	return sound, stopAndDestroy
 end
 
-local function buildSupportedGamesSummary(activeGameName)
-	local parts = {}
-	for _, g in ipairs(Config.Games) do
-		local name = tostring(g.Name or "Game")
-		if activeGameName and string.lower(name) == string.lower(activeGameName) then
-			table.insert(parts, "[" .. name .. "]")
-		else
-			table.insert(parts, name)
-		end
+local function applyTracking(label, spacing)
+	if not spacing or spacing <= 0 then
+		return
 	end
-	return table.concat(parts, "  •  ")
+	pcall(function()
+		label.LetterSpacing = spacing
+	end)
 end
 
--- Audio-synced loading screen (larger card + supported games list)
-local function createLoadingScreen(titleText, subtitleText, activeGameName)
+-- Audio-synced loading screen (larger card + unique typography)
+local function createLoadingScreen(titleText, subtitleText)
 	local parentGui = getGuiParent()
 	if not parentGui then
 		return nil
@@ -300,6 +337,7 @@ local function createLoadingScreen(titleText, subtitleText, activeGameName)
 		old:Destroy()
 	end
 
+	local fonts = getLoadingFonts()
 	local sound, stopAudio = startLoadingAudio()
 
 	local gui = Instance.new("ScreenGui")
@@ -322,7 +360,7 @@ local function createLoadingScreen(titleText, subtitleText, activeGameName)
 	card.Name = "Card"
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
 	card.Position = UDim2.fromScale(0.5, 0.5)
-	card.Size = UDim2.fromOffset(580, 348)
+	card.Size = UDim2.fromOffset(580, 300)
 	card.BackgroundColor3 = Color3.fromRGB(11, 11, 15)
 	card.BackgroundTransparency = 1
 	card.BorderSizePixel = 0
@@ -340,7 +378,8 @@ local function createLoadingScreen(titleText, subtitleText, activeGameName)
 	zoom.Parent = card
 
 	local texts = {}
-	local function makeLabel(name, text, size, color, font, pos, extra)
+	local strokes = {}
+	local function makeLabel(name, text, size, color, font, pos, extra, tracking, outline)
 		local lbl = Instance.new("TextLabel")
 		lbl.Name = name
 		lbl.BackgroundTransparency = 1
@@ -357,61 +396,63 @@ local function createLoadingScreen(titleText, subtitleText, activeGameName)
 				lbl[k] = v
 			end
 		end
+		applyTracking(lbl, tracking)
+		if outline then
+			local st = Instance.new("UIStroke")
+			st.Color = outline.Color or Color3.new(1, 1, 1)
+			st.Thickness = outline.Thickness or 0.7
+			st.Transparency = 1
+			st.Parent = lbl
+			table.insert(strokes, { stroke = st, maxAlpha = outline.MaxAlpha or 0.35 })
+		end
 		lbl.Parent = card
 		table.insert(texts, lbl)
 		return lbl
 	end
 
-	makeLabel("Word", string.upper(titleText or Config.HubName), 32, Color3.fromRGB(245, 244, 239), Enum.Font.GothamBold, UDim2.fromOffset(42, 30))
-	makeLabel("Sub", string.upper(subtitleText or Config.Subtitle), 13, Color3.fromRGB(165, 165, 174), Enum.Font.GothamMedium, UDim2.fromOffset(44, 68))
+	makeLabel(
+		"Word",
+		string.upper(titleText or Config.HubName),
+		34,
+		Color3.fromRGB(250, 249, 245),
+		fonts.word,
+		UDim2.fromOffset(42, 32),
+		nil,
+		fonts.wordSpacing,
+		{ Color = Color3.fromRGB(255, 255, 255), Thickness = 0.65, MaxAlpha = 0.35 }
+	)
+	makeLabel(
+		"Sub",
+		string.upper(subtitleText or Config.Subtitle),
+		12,
+		Color3.fromRGB(175, 175, 186),
+		fonts.sub,
+		UDim2.fromOffset(44, 74),
+		nil,
+		fonts.subSpacing,
+		nil
+	)
 
-	local status = makeLabel("Status", "Getting the hub ready", 20, Color3.fromRGB(245, 244, 239), Enum.Font.GothamMedium, UDim2.fromOffset(42, 106))
-	local detail = makeLabel("Detail", "", 13, Color3.fromRGB(169, 168, 180), Enum.Font.Code, UDim2.fromOffset(42, 136), {
+	local status = makeLabel(
+		"Status",
+		"Getting the hub ready",
+		20,
+		Color3.fromRGB(245, 244, 239),
+		fonts.status,
+		UDim2.fromOffset(42, 114),
+		nil,
+		fonts.statusSpacing,
+		nil
+	)
+	local detail = makeLabel("Detail", "", 13, Color3.fromRGB(169, 168, 180), fonts.detail, UDim2.fromOffset(42, 146), {
 		AutomaticSize = Enum.AutomaticSize.None,
 		Size = UDim2.new(1, -84, 0, 18),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
 
-	-- Supported games strip inside loading card
-	local gamesBox = Instance.new("Frame")
-	gamesBox.Name = "SupportedGamesBox"
-	gamesBox.Position = UDim2.fromOffset(42, 164)
-	gamesBox.Size = UDim2.new(1, -84, 0, 62)
-	gamesBox.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
-	gamesBox.BackgroundTransparency = 0.25
-	gamesBox.BorderSizePixel = 0
-	gamesBox.Parent = card
-	Instance.new("UICorner", gamesBox).CornerRadius = UDim.new(0, 12)
-
-	local gamesHeader = Instance.new("TextLabel")
-	gamesHeader.BackgroundTransparency = 1
-	gamesHeader.Position = UDim2.fromOffset(12, 8)
-	gamesHeader.Size = UDim2.new(1, -24, 0, 14)
-	gamesHeader.Font = Enum.Font.GothamBold
-	gamesHeader.TextSize = 10
-	gamesHeader.TextColor3 = Color3.fromRGB(165, 165, 174)
-	gamesHeader.TextXAlignment = Enum.TextXAlignment.Left
-	gamesHeader.Text = "SUPPORTED GAMES (" .. tostring(#Config.Games) .. ")"
-	gamesHeader.Parent = gamesBox
-	table.insert(texts, gamesHeader)
-
-	local gamesList = Instance.new("TextLabel")
-	gamesList.BackgroundTransparency = 1
-	gamesList.Position = UDim2.fromOffset(12, 23)
-	gamesList.Size = UDim2.new(1, -24, 0, 34)
-	gamesList.Font = Enum.Font.GothamMedium
-	gamesList.TextSize = 11
-	gamesList.TextColor3 = Color3.fromRGB(235, 235, 240)
-	gamesList.TextXAlignment = Enum.TextXAlignment.Left
-	gamesList.TextYAlignment = Enum.TextYAlignment.Top
-	gamesList.TextWrapped = true
-	gamesList.Text = buildSupportedGamesSummary(activeGameName)
-	gamesList.Parent = gamesBox
-	table.insert(texts, gamesList)
-
 	local track = Instance.new("Frame")
 	track.Name = "Track"
-	track.Position = UDim2.fromOffset(42, 246)
+	track.Position = UDim2.fromOffset(42, 192)
 	track.Size = UDim2.new(1, -84, 0, 6)
 	track.BackgroundColor3 = Color3.new(1, 1, 1)
 	track.BackgroundTransparency = 1
@@ -428,8 +469,8 @@ local function createLoadingScreen(titleText, subtitleText, activeGameName)
 	fill.Parent = track
 	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
 
-	local count = makeLabel("Count", "0%", 13, Color3.fromRGB(169, 168, 180), Enum.Font.Code, UDim2.fromOffset(42, 266))
-	local foot = makeLabel("Foot", "Synced with loading audio", 13, Color3.fromRGB(120, 120, 132), Enum.Font.Gotham, UDim2.fromOffset(42, 304))
+	local count = makeLabel("Count", "0%", 13, Color3.fromRGB(169, 168, 180), fonts.count, UDim2.fromOffset(42, 212))
+	local foot = makeLabel("Foot", "Synced with loading audio", 14, Color3.fromRGB(140, 140, 154), fonts.foot, UDim2.fromOffset(42, 250))
 
 	local cardScale = tonumber(Config.LoadingCardScale) or 1.08
 	local view = { goal = 0, shown = 0, alpha = 0, leaving = false, gui = gui, sound = sound }
@@ -444,12 +485,14 @@ local function createLoadingScreen(titleText, subtitleText, activeGameName)
 		shade.BackgroundTransparency = 1 - 0.55 * a
 		card.BackgroundTransparency = 1 - 0.98 * a
 		rim.Transparency = 1 - 0.14 * a
-		gamesBox.BackgroundTransparency = 1 - 0.75 * a
 		track.BackgroundTransparency = 1 - 0.12 * a
 		fill.BackgroundTransparency = 1 - a
 		fill.Size = UDim2.fromScale(math.clamp(view.shown, 0, 1), 1)
 		for _, lbl in ipairs(texts) do
 			lbl.TextTransparency = 1 - a
+		end
+		for _, item in ipairs(strokes) do
+			item.stroke.Transparency = 1 - (item.maxAlpha * a)
 		end
 	end)
 
@@ -478,8 +521,8 @@ local function createLoadingScreen(titleText, subtitleText, activeGameName)
 	return view
 end
 
-local function playAudioSyncedLoading(titleText, subtitleText, statusText, detailText, activeGameName)
-	local view = createLoadingScreen(titleText, subtitleText, activeGameName)
+local function playAudioSyncedLoading(titleText, subtitleText, statusText, detailText)
+	local view = createLoadingScreen(titleText, subtitleText)
 	if not view then
 		return
 	end
@@ -553,8 +596,7 @@ local function executeGameScript(gameInfo, buttonRef, showLoadingFirst)
 				Config.HubName,
 				tostring(gameInfo.Name),
 				"Matched game found",
-				"Loading " .. tostring(gameInfo.Name),
-				tostring(gameInfo.Name)
+				"Loading " .. tostring(gameInfo.Name)
 			)
 		end
 
@@ -1056,6 +1098,6 @@ end)
 
 -- Play loading screen synced to audio length, then open hub (and stop audio on close)
 task.spawn(function()
-	playAudioSyncedLoading(Config.HubName, Config.Subtitle, "Getting the hub ready", "Syncing with audio", nil)
+	playAudioSyncedLoading(Config.HubName, Config.Subtitle, "Getting the hub ready", "Syncing with audio")
 	setHubVisible(true)
 end)
