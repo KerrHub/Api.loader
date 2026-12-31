@@ -71,7 +71,7 @@ MainGui["6"]["Size"] = UDim2.new(0, 96, 0, 26);
 MainGui["6"]["BorderColor3"] = Color3.fromRGB(255, 255, 255);
 MainGui["6"]["Text"] = [[ON]];
 MainGui["6"]["Name"] = [[FarmingToggle]];
-MainGui["6"]["Position"] = UDim2.new(0.555, 0, 0.215, 0);
+MainGui["6"]["Position"] = UDim2.new(0.435, 0, 0.278, 0);
 MainGui["6"]["ZIndex"] = 5;
 
 local ToggleCorner = Instance.new("UICorner", MainGui["6"]);
