@@ -62,37 +62,16 @@ MainGui["5"]["Position"] = UDim2.new(0.61245, 0, 0.77581, 0);
 MainGui["6"] = Instance.new("TextButton", MainGui["2"]);
 MainGui["6"]["TextWrapped"] = true;
 MainGui["6"]["BorderSizePixel"] = 0;
-MainGui["6"]["TextSize"] = 18;
-MainGui["6"]["BackgroundColor3"] = Color3.fromRGB(65, 195, 255);
+MainGui["6"]["TextSize"] = 25;
+MainGui["6"]["BackgroundColor3"] = Color3.fromRGB(255, 255, 255);
 MainGui["6"]["Font"] = Enum.Font.GothamBold;
-MainGui["6"]["TextColor3"] = Color3.fromRGB(255, 255, 255);
-MainGui["6"]["BackgroundTransparency"] = 0.08;
-MainGui["6"]["Size"] = UDim2.new(0, 96, 0, 28);
-MainGui["6"]["BorderColor3"] = Color3.fromRGB(255, 255, 255);
+MainGui["6"]["TextColor3"] = Color3.fromRGB(120, 255, 160);
+MainGui["6"]["BackgroundTransparency"] = 1;
+MainGui["6"]["Size"] = UDim2.new(0, 83, 0, 22);
+MainGui["6"]["BorderColor3"] = Color3.fromRGB(0, 0, 0);
 MainGui["6"]["Text"] = [[ON]];
 MainGui["6"]["Name"] = [[FarmingToggle]];
-MainGui["6"]["Position"] = UDim2.new(0.60241, 0, 0.258, 0);
-
-local ToggleCorner = Instance.new("UICorner", MainGui["6"]);
-ToggleCorner.CornerRadius = UDim.new(1, 0);
-
-local ToggleStroke = Instance.new("UIStroke", MainGui["6"]);
-ToggleStroke.Color = Color3.fromRGB(235, 252, 255);
-ToggleStroke.Thickness = 2;
-ToggleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
-
-local ToggleTextStroke = Instance.new("UIStroke", MainGui["6"]);
-ToggleTextStroke.Color = Color3.fromRGB(14, 95, 165);
-ToggleTextStroke.Thickness = 1.25;
-ToggleTextStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual;
-
-local ToggleGradient = Instance.new("UIGradient", MainGui["6"]);
-ToggleGradient.Rotation = 90;
-ToggleGradient.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, Color3.fromRGB(215, 248, 255)),
-    ColorSequenceKeypoint.new(0.45, Color3.fromRGB(62, 188, 255)),
-    ColorSequenceKeypoint.new(1, Color3.fromRGB(20, 118, 225)),
-});
+MainGui["6"]["Position"] = UDim2.new(0.61245, 0, 0.262, 0);
 
 local UserInputService = game:GetService("UserInputService")
 local Dragging = false
@@ -299,26 +278,12 @@ local function SetFarmingState(state)
             PausedAt = nil
         end
         MainGui["6"].Text = [[ON]]
-        MainGui["6"].BackgroundColor3 = Color3.fromRGB(65, 195, 255)
-        MainGui["6"].TextColor3 = Color3.fromRGB(255, 255, 255)
-        ToggleStroke.Color = Color3.fromRGB(235, 252, 255)
-        ToggleGradient.Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Color3.fromRGB(215, 248, 255)),
-            ColorSequenceKeypoint.new(0.45, Color3.fromRGB(62, 188, 255)),
-            ColorSequenceKeypoint.new(1, Color3.fromRGB(20, 118, 225)),
-        })
+        MainGui["6"].TextColor3 = Color3.fromRGB(120, 255, 160)
         StartThreads()
     else
         PausedAt = os.time()
         MainGui["6"].Text = [[OFF]]
-        MainGui["6"].BackgroundColor3 = Color3.fromRGB(95, 130, 165)
-        MainGui["6"].TextColor3 = Color3.fromRGB(225, 240, 255)
-        ToggleStroke.Color = Color3.fromRGB(180, 210, 235)
-        ToggleGradient.Color = ColorSequence.new({
-            ColorSequenceKeypoint.new(0, Color3.fromRGB(150, 185, 215)),
-            ColorSequenceKeypoint.new(0.5, Color3.fromRGB(85, 120, 155)),
-            ColorSequenceKeypoint.new(1, Color3.fromRGB(48, 72, 100)),
-        })
+        MainGui["6"].TextColor3 = Color3.fromRGB(255, 110, 110)
         CancelActiveTween()
         if TimerThread then
             task.cancel(TimerThread)
