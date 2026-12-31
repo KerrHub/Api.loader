@@ -62,16 +62,105 @@ MainGui["5"]["Position"] = UDim2.new(0.61245, 0, 0.77581, 0);
 MainGui["6"] = Instance.new("TextButton", MainGui["2"]);
 MainGui["6"]["TextWrapped"] = true;
 MainGui["6"]["BorderSizePixel"] = 0;
-MainGui["6"]["TextSize"] = 25;
-MainGui["6"]["BackgroundColor3"] = Color3.fromRGB(255, 255, 255);
+MainGui["6"]["TextSize"] = 17;
+MainGui["6"]["BackgroundColor3"] = Color3.fromRGB(65, 195, 255);
 MainGui["6"]["Font"] = Enum.Font.GothamBold;
-MainGui["6"]["TextColor3"] = Color3.fromRGB(120, 255, 160);
-MainGui["6"]["BackgroundTransparency"] = 1;
-MainGui["6"]["Size"] = UDim2.new(0, 83, 0, 22);
-MainGui["6"]["BorderColor3"] = Color3.fromRGB(0, 0, 0);
+MainGui["6"]["TextColor3"] = Color3.fromRGB(255, 255, 255);
+MainGui["6"]["BackgroundTransparency"] = 0.08;
+MainGui["6"]["Size"] = UDim2.new(0, 86, 0, 26);
+MainGui["6"]["BorderColor3"] = Color3.fromRGB(255, 255, 255);
 MainGui["6"]["Text"] = [[ON]];
 MainGui["6"]["Name"] = [[FarmingToggle]];
-MainGui["6"]["Position"] = UDim2.new(0.61245, 0, 0.262, 0);
+MainGui["6"]["Position"] = UDim2.new(0.606, 0, 0.254, 0);
+MainGui["6"]["ZIndex"] = 3;
+
+MainGui["7"] = Instance.new("TextLabel", MainGui["2"]);
+MainGui["7"]["TextWrapped"] = true;
+MainGui["7"]["BorderSizePixel"] = 0;
+MainGui["7"]["TextSize"] = 13;
+MainGui["7"]["BackgroundColor3"] = Color3.fromRGB(48, 175, 245);
+MainGui["7"]["Font"] = Enum.Font.GothamBold;
+MainGui["7"]["TextColor3"] = Color3.fromRGB(255, 255, 255);
+MainGui["7"]["BackgroundTransparency"] = 0.12;
+MainGui["7"]["Size"] = UDim2.new(0, 84, 0, 20);
+MainGui["7"]["BorderColor3"] = Color3.fromRGB(255, 255, 255);
+MainGui["7"]["Text"] = [[KERR HUB]];
+MainGui["7"]["Name"] = [[HubBadge]];
+MainGui["7"]["Position"] = UDim2.new(0.608, 0, 0.168, 0);
+MainGui["7"]["ZIndex"] = 3;
+
+MainGui["8"] = Instance.new("TextButton", MainGui["1"]);
+MainGui["8"]["TextWrapped"] = true;
+MainGui["8"]["BorderSizePixel"] = 0;
+MainGui["8"]["TextSize"] = 15;
+MainGui["8"]["BackgroundColor3"] = Color3.fromRGB(65, 195, 255);
+MainGui["8"]["Font"] = Enum.Font.GothamBold;
+MainGui["8"]["TextColor3"] = Color3.fromRGB(255, 255, 255);
+MainGui["8"]["BackgroundTransparency"] = 0.08;
+MainGui["8"]["Size"] = UDim2.new(0, 108, 0, 32);
+MainGui["8"]["BorderColor3"] = Color3.fromRGB(255, 255, 255);
+MainGui["8"]["Text"] = [[CLOSE]];
+MainGui["8"]["Name"] = [[OpenCloseToggle]];
+MainGui["8"]["Position"] = UDim2.new(0.18619, 0, 0.195, 0);
+MainGui["8"]["ZIndex"] = 10;
+
+local OpenCloseCorner = Instance.new("UICorner", MainGui["8"]);
+OpenCloseCorner.CornerRadius = UDim.new(1, 0);
+
+local OpenCloseStroke = Instance.new("UIStroke", MainGui["8"]);
+OpenCloseStroke.Color = Color3.fromRGB(235, 252, 255);
+OpenCloseStroke.Thickness = 2;
+OpenCloseStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
+
+local OpenCloseTextStroke = Instance.new("UIStroke", MainGui["8"]);
+OpenCloseTextStroke.Color = Color3.fromRGB(14, 95, 165);
+OpenCloseTextStroke.Thickness = 1.25;
+OpenCloseTextStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual;
+
+local OpenCloseGradient = Instance.new("UIGradient", MainGui["8"]);
+OpenCloseGradient.Rotation = 90;
+OpenCloseGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(215, 248, 255)),
+    ColorSequenceKeypoint.new(0.45, Color3.fromRGB(62, 188, 255)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(20, 118, 225)),
+});
+
+local HubBadgeCorner = Instance.new("UICorner", MainGui["7"]);
+HubBadgeCorner.CornerRadius = UDim.new(1, 0);
+
+local HubBadgeStroke = Instance.new("UIStroke", MainGui["7"]);
+HubBadgeStroke.Color = Color3.fromRGB(235, 252, 255);
+HubBadgeStroke.Thickness = 1.5;
+HubBadgeStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
+
+local HubBadgeGradient = Instance.new("UIGradient", MainGui["7"]);
+HubBadgeGradient.Rotation = 90;
+HubBadgeGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(210, 247, 255)),
+    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(58, 184, 252)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(20, 114, 218)),
+});
+
+local ToggleCorner = Instance.new("UICorner", MainGui["6"]);
+ToggleCorner.CornerRadius = UDim.new(1, 0);
+
+local ToggleStroke = Instance.new("UIStroke", MainGui["6"]);
+ToggleStroke.Color = Color3.fromRGB(235, 252, 255);
+ToggleStroke.Thickness = 2;
+ToggleStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
+
+local ToggleTextStroke = Instance.new("UIStroke", MainGui["6"]);
+ToggleTextStroke.Color = Color3.fromRGB(14, 95, 165);
+ToggleTextStroke.Thickness = 1.25;
+ToggleTextStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual;
+
+local ToggleGradient = Instance.new("UIGradient", MainGui["6"]);
+ToggleGradient.Rotation = 90;
+ToggleGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(215, 248, 255)),
+    ColorSequenceKeypoint.new(0.45, Color3.fromRGB(62, 188, 255)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(20, 118, 225)),
+});
 
 local UserInputService = game:GetService("UserInputService")
 local Dragging = false
@@ -278,12 +367,26 @@ local function SetFarmingState(state)
             PausedAt = nil
         end
         MainGui["6"].Text = [[ON]]
-        MainGui["6"].TextColor3 = Color3.fromRGB(120, 255, 160)
+        MainGui["6"].BackgroundColor3 = Color3.fromRGB(65, 195, 255)
+        MainGui["6"].TextColor3 = Color3.fromRGB(255, 255, 255)
+        ToggleStroke.Color = Color3.fromRGB(235, 252, 255)
+        ToggleGradient.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(215, 248, 255)),
+            ColorSequenceKeypoint.new(0.45, Color3.fromRGB(62, 188, 255)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(20, 118, 225)),
+        })
         StartThreads()
     else
         PausedAt = os.time()
         MainGui["6"].Text = [[OFF]]
-        MainGui["6"].TextColor3 = Color3.fromRGB(255, 110, 110)
+        MainGui["6"].BackgroundColor3 = Color3.fromRGB(95, 130, 165)
+        MainGui["6"].TextColor3 = Color3.fromRGB(225, 240, 255)
+        ToggleStroke.Color = Color3.fromRGB(180, 210, 235)
+        ToggleGradient.Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(150, 185, 215)),
+            ColorSequenceKeypoint.new(0.5, Color3.fromRGB(85, 120, 155)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(48, 72, 100)),
+        })
         CancelActiveTween()
         if TimerThread then
             task.cancel(TimerThread)
@@ -293,6 +396,19 @@ local function SetFarmingState(state)
             task.cancel(FarmingConnection)
             FarmingConnection = nil
         end
+    end
+end
+
+local IsGuiOpen = true
+
+local function SetGuiOpen(open)
+    IsGuiOpen = open
+    MainGui["2"].Visible = IsGuiOpen
+    if not IsGuiOpen then
+        Dragging = false
+        MainGui["8"].Text = [[OPEN]]
+    else
+        MainGui["8"].Text = [[CLOSE]]
     end
 end
 
@@ -320,6 +436,10 @@ end
 
 table.insert(Connections, MainGui["6"].MouseButton1Click:Connect(function()
     SetFarmingState(not IsFarming)
+end))
+
+table.insert(Connections, MainGui["8"].MouseButton1Click:Connect(function()
+    SetGuiOpen(not IsGuiOpen)
 end))
 
 table.insert(Connections, MainGui["1"].Destroying:Connect(function()
