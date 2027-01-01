@@ -1209,7 +1209,7 @@ plateOutline.Color = Color3.fromRGB(126, 171, 135)
 plateOutline.Thickness = 2
 plateOutline.Parent = plate
 
-local PLATE_TEXT = "Simple Chess engine by RaXs0"
+local PLATE_TEXT = "KERR HUB AI 📡"
 
 local textShadow = Instance.new("TextLabel")
 textShadow.Size = UDim2.new(1, -16, 1, -8)
