@@ -1,777 +1,1926 @@
-local HttpService = game:GetService("HttpService")
-local MarketplaceService = game:GetService("MarketplaceService")
+
 local Players = game:GetService("Players")
-local CoreGui = game:GetService("CoreGui")
-local SoundService = game:GetService("SoundService")
-local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
 
-local LocalPlayer = Players.LocalPlayer
+local CUSTOM_RULES = false
+local SHOW_THINKING_ON_ENEMY_TURN = false
+local SHOW_THINKING_WHILE_SEARCHING = true
 
-local CONFIG = {
-	Title = "KERR HUB × Gemini",
-	SubTitle = "RoChess! Analyzer & Overlay",
-	DiscordUrl = "https://discord.gg/QxRKp9wNeE",
-	EndpointUrl = "http://127.0.0.1:8765/analyze",
-	MultiPV = 3,
-	DepthSteps = { 12, 16, 20 },
-	DefaultDepthIndex = 1,
-	MinDelay = 0.35,
-	MaxDelay = 1.15,
-	BlunderThresholdCp = 150,
-	RequireRoChessName = false, -- set true to only auto-run inside RoChess!
-	ClickSoundId = "", -- optional rbxassetid://...
-	EnableSnow = true,
+local function log(...)
+    print("[ChessHelper]", ...)
+end
+
+local function warnLog(...)
+    warn("[ChessHelper]", ...)
+end
+
+local chessUI = playerGui:WaitForChild("ChessUI", 30)
+if not chessUI then warnLog("ChessUI not found"); return end
+
+local root = chessUI:WaitForChild("Root", 10)
+if not root then warnLog("Root not found"); return end
+
+local boardFrame = root:WaitForChild("Board", 10)
+if not boardFrame then warnLog("Board not found"); return end
+
+local piecesFrame = boardFrame:WaitForChild("Pieces", 10)
+if not piecesFrame then warnLog("Pieces not found"); return end
+
+local PIECE_BY_IMG = {
+    ["rbxassetid://108253639129512"] = "K",
+    ["rbxassetid://128494764910602"] = "Q",
+    ["rbxassetid://133288029788689"] = "R",
+    ["rbxassetid://85269847273836"] = "B",
+    ["rbxassetid://111025513068016"] = "N",
+    ["rbxassetid://130108347060797"] = "P",
+    ["rbxassetid://99364349373891"] = "k",
+    ["rbxassetid://87797543393819"] = "q",
+    ["rbxassetid://92908975354335"] = "r",
+    ["rbxassetid://72796651173850"] = "b",
+    ["rbxassetid://104573159846789"] = "n",
+    ["rbxassetid://71167246324478"] = "p",
 }
 
-local FILES_LIST = { "a", "b", "c", "d", "e", "f", "g", "h" }
-local FILES_MAP = { a = 1, b = 2, c = 3, d = 4, e = 5, f = 6, g = 7, h = 8 }
-
-local PIECE_VALUES = {
-	p = 1, n = 3, b = 3, r = 5, q = 9, k = 0,
-	P = 1, N = 3, B = 3, R = 5, Q = 9, K = 0,
+local VALUES = { P = 100, N = 320, B = 330, R = 500, Q = 900, K = 0 }
+local PST = {
+    P = {0,0,0,0,0,0,0,0, 50,50,50,50,50,50,50,50, 10,10,20,30,30,20,10,10, 5,5,10,25,25,10,5,5, 0,0,0,20,20,0,0,0, 5,-5,-10,0,0,-10,-5,5, 5,10,10,-20,-20,10,10,5, 0,0,0,0,0,0,0,0},
+    N = {-50,-40,-30,-30,-30,-30,-40,-50, -40,-20,0,0,0,0,-20,-40, -30,0,10,15,15,10,0,-30, -30,5,15,20,20,15,5,-30, -30,0,15,20,20,15,0,-30, -30,5,10,15,15,10,5,-30, -40,-20,0,5,5,0,-20,-40, -50,-40,-30,-30,-30,-30,-40,-50},
+    B = {-20,-10,-10,-10,-10,-10,-10,-20, -10,0,0,0,0,0,0,-10, -10,0,5,10,10,5,0,-10, -10,5,5,10,10,5,5,-10, -10,0,10,10,10,10,0,-10, -10,10,10,10,10,10,10,-10, -10,5,0,0,0,0,5,-10, -20,-10,-10,-10,-10,-10,-10,-20},
+    R = {0,0,0,0,0,0,0,0, 5,10,10,10,10,10,10,5, -5,0,0,0,0,0,0,-5, -5,0,0,0,0,0,0,-5, -5,0,0,0,0,0,0,-5, -5,0,0,0,0,0,0,-5, -5,0,0,0,0,0,0,-5, 0,0,0,5,5,0,0,0},
+    Q = {-20,-10,-10,-5,-5,-10,-10,-20, -10,0,0,0,0,0,0,-10, -10,0,5,5,5,5,0,-10, -5,0,5,5,5,5,0,-5, 0,0,5,5,5,5,0,-5, -10,5,5,5,5,5,0,-10, -10,0,5,0,0,0,0,-10, -20,-10,-10,-5,-5,-10,-10,-20},
+    K = {-30,-40,-40,-50,-50,-40,-40,-30, -30,-40,-40,-50,-50,-40,-40,-30, -30,-40,-40,-50,-50,-40,-40,-30, -30,-40,-40,-50,-50,-40,-40,-30, -20,-30,-30,-40,-40,-30,-30,-20, -10,-20,-20,-20,-20,-20,-20,-10, 20,20,0,0,0,0,20,20, 20,30,10,0,0,10,30,20},
 }
 
-local OPENINGS = {
-	["rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR"] = "King's Pawn (1.e4)",
-	["rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR"] = "Queen's Pawn (1.d4)",
-	["rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR"] = "Sicilian Defense",
-	["rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKBNR"] = "King's Knight Opening",
-}
+local KNIGHT_D = {{1,2},{2,1},{2,-1},{1,-2},{-1,-2},{-2,-1},{-2,1},{-1,2}}
+local KING_D = {{1,0},{1,1},{0,1},{-1,1},{-1,0},{-1,-1},{0,-1},{1,-1}}
+local BISHOP_D = {{1,1},{1,-1},{-1,1},{-1,-1}}
+local ROOK_D = {{1,0},{-1,0},{0,1},{0,-1}}
 
-local LINE_STYLES = {
-	[1] = { Color = Color3.fromRGB(34, 197, 94),  Thickness = 6, Transparency = 0.12 },
-	[2] = { Color = Color3.fromRGB(59, 130, 246), Thickness = 4, Transparency = 0.32 },
-	[3] = { Color = Color3.fromRGB(245, 158, 11), Thickness = 3, Transparency = 0.50 },
-}
-
-local THEME = {
-	Bg = Color3.fromRGB(18, 21, 29),
-	Panel = Color3.fromRGB(13, 15, 21),
-	Header = Color3.fromRGB(24, 29, 40),
-	Border = Color3.fromRGB(63, 72, 92),
-	TrackOff = Color3.fromRGB(45, 50, 62),
-	TrackOn = Color3.fromRGB(59, 130, 246),
-	WarnOn = Color3.fromRGB(239, 68, 68),
-	Knob = Color3.fromRGB(248, 250, 252),
-	Text = Color3.fromRGB(241, 245, 249),
-	SubText = Color3.fromRGB(148, 163, 184),
-	Chip = Color3.fromRGB(35, 43, 61),
-}
-
-local State = {
-	Enabled = false,
-	AutoMove = false,
-	ShowGhostPV = true,
-	FlipBoard = false,
-	Minimized = false,
-	DepthIndex = CONFIG.DefaultDepthIndex,
-	LastFen = nil,
-	LastEval = "cp:0",
-	LastPayload = nil,
-	LastGrid = nil,
-	LastSide = "w",
-	MoveSeq = 0,
-	Busy = false,
-	OverlayFrames = {},
-}
-
-local function getHttpRequestFn()
-	if type(request) == "function" then return request end
-	if type(http_request) == "function" then return http_request end
-	if type(syn) == "table" and type(syn.request) == "function" then return syn.request end
-	return nil
+local function fileOf(i) return i % 8 end
+local function rankOf(i) return math.floor(i / 8) end
+local function sq(f, r) return r * 8 + f end
+local function isWhitePiece(p) return p ~= nil and p ~= "" and p:upper() == p end
+local function colorOf(p) return isWhitePiece(p) and "w" or "b" end
+local function enemySide(c) return c == "w" and "b" or "w" end
+local function squareName(i)
+    return string.char(97 + fileOf(i)) .. tostring(rankOf(i) + 1)
 end
 
-local function getClipboardFn()
-	if type(setclipboard) == "function" then return setclipboard end
-	if type(toclipboard) == "function" then return toclipboard end
-	return nil
+local Engine = {}
+
+function Engine.NewState()
+    return { b = {}, side = "w", castling = "KQkq", ep = -1 }
 end
 
-local function getGuiParent()
-	local ok, h = pcall(function()
-		return gethui and gethui()
-	end)
-	if ok and h then return h end
+function Engine.IsAttacked(st, target, bySide)
+    if target < 0 or target > 63 then return false end
 
-	local coreOk = pcall(function()
-		local probe = Instance.new("Folder")
-		probe.Parent = CoreGui
-		probe:Destroy()
-	end)
-	if coreOk then return CoreGui end
+    local b = st.b
+    local tf, tr = fileOf(target), rankOf(target)
+    local pr = bySide == "w" and (tr - 1) or (tr + 1)
 
-	return LocalPlayer:WaitForChild("PlayerGui")
+    if pr >= 0 and pr < 8 then
+        for _, df in ipairs({-1, 1}) do
+            local nf = tf + df
+            if nf >= 0 and nf < 8 and b[sq(nf, pr)] == (bySide == "w" and "P" or "p") then
+                return true
+            end
+        end
+    end
+
+    for _, d in ipairs(KNIGHT_D) do
+        local nf, nr = tf + d[1], tr + d[2]
+        if nf >= 0 and nf < 8 and nr >= 0 and nr < 8
+            and b[sq(nf, nr)] == (bySide == "w" and "N" or "n") then
+            return true
+        end
+    end
+
+    for _, d in ipairs(KING_D) do
+        local nf, nr = tf + d[1], tr + d[2]
+        if nf >= 0 and nf < 8 and nr >= 0 and nr < 8
+            and b[sq(nf, nr)] == (bySide == "w" and "K" or "k") then
+            return true
+        end
+    end
+
+    for _, d in ipairs(BISHOP_D) do
+        local nf, nr = tf + d[1], tr + d[2]
+        while nf >= 0 and nf < 8 and nr >= 0 and nr < 8 do
+            local p = b[sq(nf, nr)]
+            if p ~= "" then
+                if colorOf(p) == bySide then
+                    local u = p:upper()
+                    if u == "B" or u == "Q" then return true end
+                end
+                break
+            end
+            nf = nf + d[1]
+            nr = nr + d[2]
+        end
+    end
+
+    for _, d in ipairs(ROOK_D) do
+        local nf, nr = tf + d[1], tr + d[2]
+        while nf >= 0 and nf < 8 and nr >= 0 and nr < 8 do
+            local p = b[sq(nf, nr)]
+            if p ~= "" then
+                if colorOf(p) == bySide then
+                    local u = p:upper()
+                    if u == "R" or u == "Q" then return true end
+                end
+                break
+            end
+            nf = nf + d[1]
+            nr = nr + d[2]
+        end
+    end
+
+    return false
 end
 
-local function playClick()
-	if CONFIG.ClickSoundId == "" then return end
-	local s = Instance.new("Sound")
-	s.SoundId = CONFIG.ClickSoundId
-	s.Volume = 0.35
-	s.Parent = SoundService
-	s:Play()
-	s.Ended:Connect(function()
-		s:Destroy()
-	end)
+local function addMove(moves, from, to, captured, promo, flags)
+    table.insert(moves, {
+        from = from,
+        to = to,
+        captured = captured or "",
+        promo = promo or "",
+        flags = flags or "",
+    })
 end
 
-local function isRoChess()
-	local ok, info = pcall(function()
-		return MarketplaceService:GetProductInfoAsync(game.PlaceId)
-	end)
-	local name = (ok and info and info.Name) and string.lower(info.Name) or ""
-	return string.find(name, "rochess", 1, true) ~= nil
+local function genPseudo(st, capturesOnly)
+    local b = st.b
+    local side = st.side
+    local moves = {}
+
+    for i = 0, 63 do
+        local p = b[i]
+        if p ~= "" and colorOf(p) == side then
+            local u = p:upper()
+            local f, r = fileOf(i), rankOf(i)
+
+            if u == "P" then
+                local dir = side == "w" and 1 or -1
+                local startRank = side == "w" and 1 or 6
+                local promoRank = side == "w" and 7 or 0
+                local oneR = r + dir
+
+                if oneR >= 0 and oneR < 8 then
+                    local one = sq(f, oneR)
+                    if b[one] == "" then
+                        if not capturesOnly then
+                            if oneR == promoRank then
+                                for _, pr in ipairs({"Q","R","B","N"}) do
+                                    addMove(moves, i, one, "", side == "w" and pr or pr:lower(), "promo")
+                                end
+                            else
+                                addMove(moves, i, one)
+                            end
+                        end
+
+                        if r == startRank then
+                            local two = sq(f, r + 2 * dir)
+                            if b[two] == "" then addMove(moves, i, two, "", "", "double") end
+                        end
+                    end
+
+                    for _, df in ipairs({-1, 1}) do
+                        local nf = f + df
+                        if nf >= 0 and nf < 8 then
+                            local t = sq(nf, oneR)
+                            local tp = b[t]
+
+                            if tp ~= "" and colorOf(tp) ~= side then
+                                if oneR == promoRank then
+                                    for _, pr in ipairs({"Q","R","B","N"}) do
+                                        addMove(moves, i, t, tp, side == "w" and pr or pr:lower(), "promo")
+                                    end
+                                else
+                                    addMove(moves, i, t, tp)
+                                end
+                            elseif t == st.ep and tp == "" then
+                                addMove(moves, i, t, side == "w" and "p" or "P", "", "ep")
+                            end
+                        end
+                    end
+                end
+            elseif u == "N" or u == "K" then
+                local dirs = u == "N" and KNIGHT_D or KING_D
+                for _, d in ipairs(dirs) do
+                    local nf, nr = f + d[1], r + d[2]
+                    if nf >= 0 and nf < 8 and nr >= 0 and nr < 8 then
+                        local t = sq(nf, nr)
+                        local tp = b[t]
+                        if tp == "" then
+                            if not capturesOnly then addMove(moves, i, t) end
+                        elseif colorOf(tp) ~= side then
+                            addMove(moves, i, t, tp)
+                        end
+                    end
+                end
+            end
+
+            if u == "B" or u == "R" or u == "Q" then
+                local dirs = {}
+                if u == "B" or u == "Q" then
+                    for _, d in ipairs(BISHOP_D) do table.insert(dirs, d) end
+                end
+                if u == "R" or u == "Q" then
+                    for _, d in ipairs(ROOK_D) do table.insert(dirs, d) end
+                end
+
+                for _, d in ipairs(dirs) do
+                    local nf, nr = f + d[1], r + d[2]
+                    while nf >= 0 and nf < 8 and nr >= 0 and nr < 8 do
+                        local t = sq(nf, nr)
+                        local tp = b[t]
+                        if tp == "" then
+                            if not capturesOnly then addMove(moves, i, t) end
+                        else
+                            if colorOf(tp) ~= side then addMove(moves, i, t, tp) end
+                            break
+                        end
+                        nf = nf + d[1]
+                        nr = nr + d[2]
+                    end
+                end
+            end
+        end
+    end
+
+    if not capturesOnly then
+        local b2 = st.b
+        local opp = enemySide(side)
+
+        if side == "w" and b2[4] == "K" then
+            if st.castling:find("K") and b2[5] == "" and b2[6] == "" and b2[7] == "R"
+                and not Engine.IsAttacked(st, 4, opp)
+                and not Engine.IsAttacked(st, 5, opp)
+                and not Engine.IsAttacked(st, 6, opp) then
+                addMove(moves, 4, 6, "", "", "castle")
+            end
+            if st.castling:find("Q") and b2[3] == "" and b2[2] == "" and b2[1] == "" and b2[0] == "R"
+                and not Engine.IsAttacked(st, 4, opp)
+                and not Engine.IsAttacked(st, 3, opp)
+                and not Engine.IsAttacked(st, 2, opp) then
+                addMove(moves, 4, 2, "", "", "castle")
+            end
+        elseif side == "b" and b2[60] == "k" then
+            if st.castling:find("k") and b2[61] == "" and b2[62] == "" and b2[63] == "r"
+                and not Engine.IsAttacked(st, 60, opp)
+                and not Engine.IsAttacked(st, 61, opp)
+                and not Engine.IsAttacked(st, 62, opp) then
+                addMove(moves, 60, 62, "", "", "castle")
+            end
+            if st.castling:find("q") and b2[59] == "" and b2[58] == "" and b2[57] == "" and b2[56] == "r"
+                and not Engine.IsAttacked(st, 60, opp)
+                and not Engine.IsAttacked(st, 59, opp)
+                and not Engine.IsAttacked(st, 58, opp) then
+                addMove(moves, 60, 58, "", "", "castle")
+            end
+        end
+    end
+
+    return moves
 end
 
-if CONFIG.RequireRoChessName and not isRoChess() then
-	return
+function Engine.Make(st, m)
+    local b = st.b
+    local undo = {
+        captured = b[m.to],
+        cf = -1,
+        castling = st.castling,
+        ep = st.ep,
+        moved = b[m.from],
+    }
+    local p = b[m.from]
+
+    if m.flags == "ep" then
+        local capSq = m.to + (st.side == "w" and -8 or 8)
+        undo.captured = b[capSq]
+        undo.cf = capSq
+        b[capSq] = ""
+    end
+
+    b[m.to] = m.promo ~= "" and m.promo or p
+    b[m.from] = ""
+
+    if m.flags == "castle" then
+        if m.to == 6 then b[5] = b[7]; b[7] = ""
+        elseif m.to == 2 then b[3] = b[0]; b[0] = ""
+        elseif m.to == 62 then b[61] = b[63]; b[63] = ""
+        elseif m.to == 58 then b[59] = b[56]; b[56] = "" end
+    end
+
+    local c = st.castling
+    if p == "K" then c = c:gsub("K", ""):gsub("Q", "")
+    elseif p == "k" then c = c:gsub("k", ""):gsub("q", "") end
+    if m.from == 7 or m.to == 7 then c = c:gsub("K", "") end
+    if m.from == 0 or m.to == 0 then c = c:gsub("Q", "") end
+    if m.from == 63 or m.to == 63 then c = c:gsub("k", "") end
+    if m.from == 56 or m.to == 56 then c = c:gsub("q", "") end
+    st.castling = c
+
+    st.ep = -1
+    if m.flags == "double" then st.ep = m.from + (st.side == "w" and 8 or -8) end
+    st.side = enemySide(st.side)
+
+    return undo
 end
 
--- Remove previous instance on re-execute
-local parentGui = getGuiParent()
-local existing = parentGui:FindFirstChild("KerrHub_RoChess_Gemini")
-if existing then
-	existing:Destroy()
+function Engine.Unmake(st, m, undo)
+    local b = st.b
+    st.side = enemySide(st.side)
+    b[m.from] = undo.moved
+
+    if undo.cf >= 0 then
+        b[undo.cf] = undo.captured
+        b[m.to] = ""
+    else
+        b[m.to] = undo.captured
+    end
+
+    if m.flags == "castle" then
+        if m.to == 6 then b[7] = b[5]; b[5] = ""
+        elseif m.to == 2 then b[0] = b[3]; b[3] = ""
+        elseif m.to == 62 then b[63] = b[61]; b[61] = ""
+        elseif m.to == 58 then b[56] = b[59]; b[59] = "" end
+    end
+
+    st.castling = undo.castling
+    st.ep = undo.ep
 end
 
--- Chess helpers
-local function parseSquare(sq)
-	if type(sq) ~= "string" or #sq < 2 then return nil end
-	local fileIdx = FILES_MAP[string.sub(string.lower(sq), 1, 1)]
-	local rankNum = tonumber(string.sub(sq, 2, 2))
-	if not fileIdx or not rankNum or rankNum < 1 or rankNum > 8 then return nil end
-	return fileIdx, rankNum
+local function findKing(st, side)
+    local k = side == "w" and "K" or "k"
+    for i = 0, 63 do
+        if st.b[i] == k then return i end
+    end
+    return -1
 end
 
-local function squareToNorm(sq, flip)
-	local f, r = parseSquare(sq)
-	if not f then return nil end
-	local col = flip and (9 - f) or f
-	local row = flip and r or (9 - r)
-	return (col - 0.5) / 8, (row - 0.5) / 8
+function Engine.LegalMoves(st)
+    local pseudo = genPseudo(st, false)
+    local out = {}
+    local mySide = st.side
+
+    for _, m in ipairs(pseudo) do
+        local undo = Engine.Make(st, m)
+        if not Engine.IsAttacked(st, findKing(st, mySide), st.side) then
+            table.insert(out, m)
+        end
+        Engine.Unmake(st, m, undo)
+    end
+
+    return out
 end
 
-local function gridToPlacement(grid)
-	local ranks = {}
-	for r = 8, 1, -1 do
-		local empty, rowStr = 0, ""
-		for f = 1, 8 do
-			local p = grid[r] and grid[r][f]
-			if not p or p == "" or p == "." then
-				empty += 1
-			else
-				if empty > 0 then
-					rowStr ..= tostring(empty)
-					empty = 0
-				end
-				rowStr ..= p
-			end
-		end
-		if empty > 0 then rowStr ..= tostring(empty) end
-		table.insert(ranks, rowStr)
-	end
-	return table.concat(ranks, "/")
+local function mirrorW(i)
+    return (7 - rankOf(i)) * 8 + fileOf(i)
 end
 
-local function buildFen(grid, side, castling, ep, halfmove, fullmove)
-	return string.format(
-		"%s %s %s %s %d %d",
-		gridToPlacement(grid),
-		side or "w",
-		castling or "-",
-		ep or "-",
-		halfmove or 0,
-		fullmove or 1
-	)
+local function hasNonPawn(st, side)
+    for i = 0, 63 do
+        local p = st.b[i]
+        if p ~= "" and colorOf(p) == side then
+            local u = p:upper()
+            if u ~= "P" and u ~= "K" then return true end
+        end
+    end
+    return false
 end
 
-local function detectOpening(fen)
-	local placement = type(fen) == "string" and fen:match("^(%S+)")
-	return (placement and OPENINGS[placement]) or "Live Middlegame"
+local function evaluate(st)
+    local score = 0
+    local b = st.b
+    local wPawnFiles = {false,false,false,false,false,false,false,false}
+    local bPawnFiles = {false,false,false,false,false,false,false,false}
+    local wBishops, bBishops = 0, 0
+    local wKing, bKing = -1, -1
+    local wMat, bMat = 0, 0
+    local wPawnAdv, bPawnAdv = 0, 0
+
+    for i = 0, 63 do
+        local p = b[i]
+        if p ~= "" then
+            local w = isWhitePiece(p)
+            local u = p:upper()
+            local baseVal = VALUES[u] or 0
+            local pstIndex = (w and mirrorW(i) or i) + 1
+            local v = baseVal + (PST[u] and PST[u][pstIndex] or 0)
+            local f, r = fileOf(i), rankOf(i)
+
+            if w then
+                score = score + v
+                if u == "P" then
+                    wPawnFiles[f + 1] = true
+                    wPawnAdv = wPawnAdv + r * 3
+                elseif u == "B" then
+                    wBishops = wBishops + 1
+                elseif u == "K" then
+                    wKing = i
+                else
+                    wMat = wMat + baseVal
+                end
+            else
+                score = score - v
+                if u == "P" then
+                    bPawnFiles[f + 1] = true
+                    bPawnAdv = bPawnAdv + (7 - r) * 3
+                elseif u == "B" then
+                    bBishops = bBishops + 1
+                elseif u == "K" then
+                    bKing = i
+                else
+                    bMat = bMat + baseVal
+                end
+            end
+        end
+    end
+
+    score = score + wPawnAdv - bPawnAdv
+    if wBishops >= 2 then score = score + 28 end
+    if bBishops >= 2 then score = score - 28 end
+
+    for f = 1, 8 do
+        if wPawnFiles[f] and not (wPawnFiles[f - 1] or wPawnFiles[f + 1]) then
+            score = score - 12
+        end
+        if bPawnFiles[f] and not (bPawnFiles[f - 1] or bPawnFiles[f + 1]) then
+            score = score + 12
+        end
+    end
+
+    if wKing >= 0 and wMat > 1200 then
+        local kf, kr = fileOf(wKing) + 1, rankOf(wKing)
+        if kr == 0 then
+            local shield = 0
+            if wPawnFiles[kf - 1] then shield = shield + 1 end
+            if wPawnFiles[kf] then shield = shield + 1 end
+            if wPawnFiles[kf + 1] then shield = shield + 1 end
+            score = score + shield * 8
+            if kf >= 3 and kf <= 6 and shield == 0 then score = score - 20 end
+        end
+    end
+
+    if bKing >= 0 and bMat > 1200 then
+        local kf, kr = fileOf(bKing) + 1, rankOf(bKing)
+        if kr == 7 then
+            local shield = 0
+            if bPawnFiles[kf - 1] then shield = shield + 1 end
+            if bPawnFiles[kf] then shield = shield + 1 end
+            if bPawnFiles[kf + 1] then shield = shield + 1 end
+            score = score - shield * 8
+            if kf >= 3 and kf <= 6 and shield == 0 then score = score + 20 end
+        end
+    end
+
+    return st.side == "w" and score or -score
 end
 
-local function parseEval(evalStr)
-	if type(evalStr) ~= "string" then return 0 end
-	local mate = evalStr:match("^mate:([%-]?%d+)")
-	if mate then
-		return (tonumber(mate) or 0) >= 0 and 10000 or -10000
-	end
-	local cp = evalStr:match("^cp:([%-]?%d+)")
-	return cp and (tonumber(cp) or 0) or 0
+local moveCounter = 0
+local maxNodes = 0
+local deadline = 0
+local abortFn = nil
+local killers = {}
+local history = {}
+
+local function sameMove(a, b)
+    return a and b and a.from == b.from and a.to == b.to and (a.promo or "") == (b.promo or "")
 end
 
-local function checkSwing(prevEval, currEval)
-	local delta = parseEval(currEval) - parseEval(prevEval)
-	if delta <= -CONFIG.BlunderThresholdCp then return "BLUNDER_DROP" end
-	if delta >= CONFIG.BlunderThresholdCp then return "TACTICAL_GAIN" end
-	return "STEADY"
+local function outOfBudget()
+    if abortFn and abortFn() then return true end
+    return moveCounter >= maxNodes or os.clock() >= deadline
 end
 
-local function findHanging(grid, side)
-	local out = {}
-	if not grid then return out end
-	local whiteTurn = (side == "w")
-	for r = 1, 8 do
-		for f = 1, 8 do
-			local p = grid[r] and grid[r][f]
-			if p and p ~= "." and p ~= "" then
-				local isWhite = (p == string.upper(p))
-				if isWhite == whiteTurn and (PIECE_VALUES[p] or 0) >= 3 then
-					table.insert(out, { square = FILES_LIST[f] .. tostring(r), piece = p })
-				end
-			end
-		end
-	end
-	return out
+local function moveOrderScore(st, move, kList)
+    if move.captured ~= "" then
+        local victim = VALUES[move.captured:upper()] or 0
+        local attacker = VALUES[(st.b[move.from] or "P"):upper()] or 0
+        return 10000 + victim * 10 - attacker
+    end
+    if move.promo ~= "" then return 9000 + (VALUES[move.promo:upper()] or 0) end
+    if kList and sameMove(kList[1], move) then return 8000 end
+    if kList and sameMove(kList[2], move) then return 7900 end
+    return history[move.from * 64 + move.to] or 0
 end
 
--- Build UI
+local function quiesce(st, alpha, beta, qd)
+    moveCounter = moveCounter + 1
+    if abortFn and abortFn() then return alpha end
+    if moveCounter % 4000 == 0 then task.wait() end
+
+    local mySide = st.side
+    local enemy = enemySide(mySide)
+    local ksq = findKing(st, mySide)
+    local inCheck = ksq >= 0 and Engine.IsAttacked(st, ksq, enemy) or false
+    local stand = evaluate(st)
+
+    if not inCheck then
+        if qd >= 5 or stand >= beta or outOfBudget() then return stand end
+        if stand > alpha then alpha = stand end
+    elseif qd >= 7 or outOfBudget() then
+        return stand
+    end
+
+    local moves = inCheck and genPseudo(st, false) or genPseudo(st, true)
+    table.sort(moves, function(a, b)
+        return moveOrderScore(st, a, nil) > moveOrderScore(st, b, nil)
+    end)
+
+    local anyLegal = false
+    for _, m in ipairs(moves) do
+        local undo = Engine.Make(st, m)
+        local legal = not Engine.IsAttacked(st, findKing(st, mySide), st.side)
+
+        if legal then
+            anyLegal = true
+            local score = -quiesce(st, -beta, -alpha, qd + 1)
+            Engine.Unmake(st, m, undo)
+            if abortFn and abortFn() then return alpha end
+            if score >= beta then return beta end
+            if score > alpha then alpha = score end
+        else
+            Engine.Unmake(st, m, undo)
+        end
+
+        if outOfBudget() then break end
+    end
+
+    if inCheck and not anyLegal then return -100000 + qd end
+    return alpha
+end
+
+local function search(st, depth, alpha, beta, ply)
+    moveCounter = moveCounter + 1
+    if abortFn and abortFn() then return alpha end
+    if moveCounter % 4000 == 0 then task.wait() end
+    if outOfBudget() then return evaluate(st) end
+
+    local mySide = st.side
+    local enemy = enemySide(mySide)
+    local inCheck = Engine.IsAttacked(st, findKing(st, mySide), enemy)
+
+    if inCheck and ply < 10 then depth = depth + 1 end
+    if depth <= 0 then return quiesce(st, alpha, beta, 0) end
+
+    if depth >= 3 and not inCheck and ply > 0
+        and math.abs(beta) < 90000 and hasNonPawn(st, mySide) then
+        st.side = enemy
+        local epSave = st.ep
+        st.ep = -1
+        local score = -search(st, depth - 3, -beta, -beta + 1, ply + 1)
+        st.side = mySide
+        st.ep = epSave
+        if abortFn and abortFn() then return alpha end
+        if score >= beta then return beta end
+    end
+
+    local moves = genPseudo(st, false)
+    local kList = killers[ply]
+    table.sort(moves, function(a, b)
+        return moveOrderScore(st, a, kList) > moveOrderScore(st, b, kList)
+    end)
+
+    local anyLegal = false
+    for _, m in ipairs(moves) do
+        local undo = Engine.Make(st, m)
+        local legal = not Engine.IsAttacked(st, findKing(st, mySide), st.side)
+
+        if legal then
+            anyLegal = true
+            local score = -search(st, depth - 1, -beta, -alpha, ply + 1)
+            Engine.Unmake(st, m, undo)
+
+            if abortFn and abortFn() then return alpha end
+            if score >= beta then
+                if m.captured == "" and m.promo == "" then
+                    if not killers[ply] then killers[ply] = {} end
+                    if not sameMove(killers[ply][1], m) then
+                        killers[ply][2] = killers[ply][1]
+                        killers[ply][1] = m
+                    end
+                    local hk = m.from * 64 + m.to
+                    history[hk] = (history[hk] or 0) + depth * depth
+                end
+                return beta
+            end
+            if score > alpha then alpha = score end
+        else
+            Engine.Unmake(st, m, undo)
+        end
+
+        if outOfBudget() then break end
+    end
+
+    if not anyLegal then
+        if Engine.IsAttacked(st, findKing(st, mySide), enemy) then
+            return -100000 + ply
+        end
+        return 0
+    end
+    return alpha
+end
+
+function Engine.BestMove(st, maxDepth, nodeCap, timeCap, checkAbort)
+    abortFn = checkAbort
+    maxNodes = nodeCap or 1500000
+    deadline = os.clock() + (timeCap or 2.6)
+    moveCounter = 0
+    killers = {}
+    history = {}
+
+    local rootMoves = Engine.LegalMoves(st)
+    if #rootMoves == 0 then abortFn = nil; return nil end
+    if #rootMoves == 1 then abortFn = nil; return rootMoves[1] end
+
+    table.sort(rootMoves, function(a, b)
+        return moveOrderScore(st, a, nil) > moveOrderScore(st, b, nil)
+    end)
+
+    local bestOverall = rootMoves[1]
+    for depth = 1, maxDepth do
+        local localBest, localScore = nil, -1000000
+        local alpha = -1000000
+        local completed = true
+
+        for _, m in ipairs(rootMoves) do
+            if outOfBudget() then completed = false; break end
+
+            local undo = Engine.Make(st, m)
+            local score = -search(st, depth - 1, -1000000, -alpha, 1)
+            Engine.Unmake(st, m, undo)
+
+            if abortFn and abortFn() then
+                abortFn = nil
+                return nil
+            end
+
+            if score > localScore then
+                localScore = score
+                localBest = m
+            end
+            if score > alpha then alpha = score end
+        end
+
+        if completed and localBest then
+            bestOverall = localBest
+            for idx, m in ipairs(rootMoves) do
+                if m == localBest then
+                    table.remove(rootMoves, idx)
+                    table.insert(rootMoves, 1, m)
+                    break
+                end
+            end
+        else
+            break
+        end
+
+        if math.abs(localScore) > 90000 or outOfBudget() then break end
+    end
+
+    abortFn = nil
+
+    for _, m in ipairs(rootMoves) do
+        if sameMove(m, bestOverall) then
+            return m
+        end
+    end
+    return rootMoves[1]
+end
+
+local function getAssetId(image)
+    if typeof(image) ~= "string" then return nil end
+    local id = image:match("rbxassetid://(%d+)")
+    return id and tonumber(id) or tonumber(image)
+end
+
+local function posToVisual(pieceObj)
+    local boardPos = piecesFrame.AbsolutePosition
+    local boardSize = piecesFrame.AbsoluteSize
+    if boardSize.X <= 0 or boardSize.Y <= 0 then return nil end
+
+    local center = pieceObj.AbsolutePosition + pieceObj.AbsoluteSize / 2
+    local rx = (center.X - boardPos.X) / boardSize.X
+    local ry = (center.Y - boardPos.Y) / boardSize.Y
+    if rx < 0 or rx >= 1 or ry < 0 or ry >= 1 then return nil end
+
+    return math.floor(rx * 8), math.floor(ry * 8)
+end
+
+local BACK_RANK_W = { "R", "N", "B", "Q", "K", "B", "N", "R" }
+local BACK_RANK_B = { "r", "n", "b", "q", "k", "b", "n", "r" }
+
+local function detectStartingOrientation(visual)
+    local whiteOk, blackOk = true, true
+    for x = 0, 7 do
+        local backPiece = visual[x][7]
+        local pawnPiece = visual[x][6]
+        if backPiece ~= BACK_RANK_W[x + 1] or pawnPiece ~= "P" then
+            whiteOk = false
+        end
+        if backPiece ~= BACK_RANK_B[x + 1] or pawnPiece ~= "p" then
+            blackOk = false
+        end
+    end
+
+    if whiteOk and not blackOk then return "w" end
+    if blackOk and not whiteOk then return "b" end
+    return nil
+end
+
+local function detectKingQueenOrientation(visual)
+    local leftPiece = visual[3] and visual[3][7]
+    local rightPiece = visual[4] and visual[4][7]
+
+    local whiteMatch = (leftPiece == "Q" and rightPiece == "K")
+    local blackMatch = (leftPiece == "k" and rightPiece == "q")
+
+    if whiteMatch and not blackMatch then return "w" end
+    if blackMatch and not whiteMatch then return "b" end
+    return nil
+end
+
+local function detectOrientationFallback(visual)
+    local startSide = detectStartingOrientation(visual)
+    if startSide then return startSide end
+
+    local kqSide = detectKingQueenOrientation(visual)
+    if kqSide then return kqSide end
+
+    local wSum, wCnt, bSum, bCnt = 0, 0, 0, 0
+    for x = 0, 7 do
+        for y = 0, 7 do
+            local p = visual[x] and visual[x][y]
+            if p and p ~= "" then
+                if isWhitePiece(p) then
+                    wSum = wSum + y; wCnt = wCnt + 1
+                else
+                    bSum = bSum + y; bCnt = bCnt + 1
+                end
+            end
+        end
+    end
+    if wCnt > 0 and bCnt > 0 then
+        return (bSum / bCnt) > (wSum / wCnt) and "b" or "w"
+    end
+    return nil
+end
+
+local lockedOrientation = nil
+local roundId = 1
+local endGameLock = { active = false, signature = nil, roundId = 0 }
+local MIN_PLIES_BEFORE_END_LOCK = 4
+local endLockArmed = true
+local endLockSawClear = false
+
+local function getGameStripLabel()
+    local side = root:FindFirstChild("Side")
+    local panel = side and side:FindFirstChild("Panel")
+    local body = panel and panel:FindFirstChild("Body")
+    local gameFolder = body and body:FindFirstChild("Game")
+    local strip = gameFolder and gameFolder:FindFirstChild("Strip")
+    return strip and strip:FindFirstChild("TextLabel")
+end
+
+local function getRoundEndSignature()
+    local label = getGameStripLabel()
+    if not label or not label:IsA("TextLabel") then return nil end
+    local txt = (label.Text or ""):match("^%s*(.-)%s*$")
+    if txt == "" then return nil end
+    if txt:find("0-1  ·  Black won by checkmate", 1, true)
+        or txt:find("won by", 1, true)
+        or txt:find("checkmate", 1, true)
+        or txt:find("stalemate", 1, true)
+        or txt:find("draw", 1, true)
+        or txt:find("resigned", 1, true)
+        or txt:find("timeout", 1, true) then
+        return txt
+    end
+    return nil
+end
+
+local function isRoundEnded()
+    return getRoundEndSignature() ~= nil
+end
+
+local function isEndLockedForCurrentRound()
+    if not endGameLock.active then return false end
+    if endGameLock.roundId ~= roundId then
+        endGameLock.active = false
+        endGameLock.signature = nil
+        return false
+    end
+    local sig = getRoundEndSignature()
+    if not sig or sig ~= endGameLock.signature then
+        endGameLock.active = false
+        endGameLock.signature = nil
+        return false
+    end
+    return true
+end
+
+local function getMoveListFolder()
+    local rightCard = root:FindFirstChild("RightCard")
+    local moves = rightCard and rightCard:FindFirstChild("Moves")
+    return moves and moves:FindFirstChild("MoveList")
+end
+
+local function getPlyStats()
+    local moveList = getMoveListFolder()
+    if not moveList then return 0, 0, false end
+
+    local maxPly = 0
+    local plyCount = 0
+    local hasRow1 = moveList:FindFirstChild("Row1") ~= nil
+
+    for _, desc in ipairs(moveList:GetDescendants()) do
+        local num = desc.Name:match("^Ply(%d+)$")
+        if num then
+            plyCount = plyCount + 1
+            local n = tonumber(num)
+            if n and n > maxPly then
+                maxPly = n
+            end
+        end
+    end
+    return maxPly, plyCount, hasRow1
+end
+
+local function getMaxPly()
+    local maxPly = select(1, getPlyStats())
+    return maxPly
+end
+
+local function isMoveListClearedToRow1()
+    local maxPly, plyCount, hasRow1 = getPlyStats()
+    if maxPly == 0 and plyCount == 0 then
+        if hasRow1 then return true end
+        local moveList = getMoveListFolder()
+        if moveList and #moveList:GetChildren() <= 1 then
+            return true
+        end
+    end
+    return false
+end
+
+local function countVisiblePieces()
+    local count = 0
+    for _, pieceObj in ipairs(piecesFrame:GetChildren()) do
+        if pieceObj:IsA("ImageLabel") and pieceObj.Visible then
+            local id = getAssetId(pieceObj.Image)
+            if id and PIECE_BY_IMG["rbxassetid://" .. id] then
+                count = count + 1
+            end
+        end
+    end
+    return count
+end
+
+local function readBoard(maxPlyOverride)
+    local visual = {}
+    for x = 0, 7 do visual[x] = {} end
+
+    local boardSize = piecesFrame.AbsoluteSize
+    if boardSize.X <= 0 or boardSize.Y <= 0 then
+        return nil, "Pieces frame has zero size"
+    end
+
+    local whiteKingY, blackKingY
+    local whiteHomeCount, blackHomeCount = 0, 0
+    local whitePawnY, blackPawnY = 0, 0
+    local whitePawnCount, blackPawnCount = 0, 0
+    local whitePieces, blackPieces = 0, 0
+    local recognized = 0
+
+    for _, pieceObj in ipairs(piecesFrame:GetChildren()) do
+        if pieceObj:IsA("ImageLabel") and pieceObj.Visible then
+            local id = getAssetId(pieceObj.Image)
+            local piece = id and PIECE_BY_IMG["rbxassetid://" .. id]
+
+            if piece then
+                recognized = recognized + 1
+                local vx, vy = posToVisual(pieceObj)
+                if vx == nil then return nil, "Recognized piece outside board bounds" end
+                if visual[vx][vy] ~= nil then return nil, "Two pieces mapped to one square" end
+                visual[vx][vy] = piece
+
+                if piece == "K" then whiteKingY = vy
+                elseif piece == "k" then blackKingY = vy end
+
+                if isWhitePiece(piece) then
+                    whitePieces = whitePieces + 1
+                    if vy == 7 then whiteHomeCount = whiteHomeCount + 1 end
+                    if piece == "P" then
+                        whitePawnY = whitePawnY + vy
+                        whitePawnCount = whitePawnCount + 1
+                    end
+                else
+                    blackPieces = blackPieces + 1
+                    if vy == 0 then blackHomeCount = blackHomeCount + 1 end
+                    if piece == "p" then
+                        blackPawnY = blackPawnY + vy
+                        blackPawnCount = blackPawnCount + 1
+                    end
+                end
+            end
+        end
+    end
+
+    if recognized == 0 then return nil, "No recognized pieces found" end
+
+    local maxPly = maxPlyOverride or getMaxPly()
+    local orientation = lockedOrientation
+    if maxPly <= 1 then
+        local detected = detectOrientationFallback(visual)
+        if detected then
+            orientation = detected
+            if lockedOrientation ~= detected then
+                lockedOrientation = detected
+                log("Detected/updated orientation on ply <= 1:", detected)
+            end
+        elseif not orientation then
+            return nil, "Waiting for starting rows or King/Queen to detect team (ply <= 1)"
+        end
+    elseif not orientation then
+        if whiteKingY and blackKingY and whiteKingY ~= blackKingY then
+            orientation = whiteKingY > blackKingY and "w" or "b"
+        elseif whiteHomeCount ~= blackHomeCount then
+            orientation = whiteHomeCount > blackHomeCount and "w" or "b"
+        elseif whitePawnCount > 0 and blackPawnCount > 0 then
+            orientation = (whitePawnY / whitePawnCount) > (blackPawnY / blackPawnCount) and "w" or "b"
+        else
+            return nil, "Waiting for pieces to determine board orientation"
+        end
+
+        lockedOrientation = orientation
+        log("Locked board orientation:", orientation, "maxPly=" .. tostring(maxPly))
+    end
+
+    local grid = {}
+    for i = 0, 63 do grid[i] = "" end
+
+    for vx = 0, 7 do
+        for vy = 0, 7 do
+            local p = visual[vx][vy]
+            if p then
+                local idx
+                if orientation == "w" then
+                    idx = (7 - vy) * 8 + vx
+                else
+                    idx = vy * 8 + (7 - vx)
+                end
+                grid[idx] = p
+            end
+        end
+    end
+
+    return grid, orientation, recognized, whitePieces, blackPieces
+end
+
+local function inferCastling(grid)
+    local c = ""
+    if grid[4] == "K" then
+        if grid[7] == "R" then c = c .. "K" end
+        if grid[0] == "R" then c = c .. "Q" end
+    end
+    if grid[60] == "k" then
+        if grid[63] == "r" then c = c .. "k" end
+        if grid[56] == "r" then c = c .. "q" end
+    end
+    return c
+end
+
+local function gridSig(grid)
+    local chars = {}
+    for i = 0, 63 do chars[i + 1] = grid[i] end
+    return table.concat(chars)
+end
+
+local function selectedSide(orientation)
+    return orientation
+end
+
+local function isOurTurn(side, maxPly)
+    if maxPly <= 0 then
+        return side == "w"
+    end
+    if side == "w" then
+        return (maxPly % 2) == 0
+    else
+        return (maxPly % 2) == 1
+    end
+end
+
+local oldThinking = playerGui:FindFirstChild("ChessHelperThinkingUI")
+if oldThinking then oldThinking:Destroy() end
+
+local thinkingGui = Instance.new("ScreenGui")
+thinkingGui.Name = "ChessHelperThinkingUI"
+thinkingGui.ResetOnSpawn = false
+thinkingGui.IgnoreGuiInset = true
+thinkingGui.ScreenInsets = Enum.ScreenInsets.None
+thinkingGui.DisplayOrder = 999
+thinkingGui.Parent = playerGui
+
+local thinkingBackdrop = Instance.new("Frame")
+thinkingBackdrop.Name = "Backdrop"
+thinkingBackdrop.Size = UDim2.new(1, 0, 1, 0)
+thinkingBackdrop.Position = UDim2.new(0, 0, 0, 0)
+thinkingBackdrop.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+thinkingBackdrop.BackgroundTransparency = 0.6
+thinkingBackdrop.BorderSizePixel = 0
+thinkingBackdrop.Active = false
+thinkingBackdrop.Visible = false
+thinkingBackdrop.Parent = thinkingGui
+
+local thinkingCenter = Instance.new("Frame")
+thinkingCenter.Size = UDim2.new(0, 190, 0, 56)
+thinkingCenter.Position = UDim2.new(0.5, 0, 0.5, 0)
+thinkingCenter.AnchorPoint = Vector2.new(0.5, 0.5)
+thinkingCenter.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
+thinkingCenter.BackgroundTransparency = 0.18
+thinkingCenter.BorderSizePixel = 0
+thinkingCenter.Parent = thinkingBackdrop
+
+local thinkingCorner = Instance.new("UICorner")
+thinkingCorner.CornerRadius = UDim.new(0, 6)
+thinkingCorner.Parent = thinkingCenter
+
+local thinkingStroke = Instance.new("UIStroke")
+thinkingStroke.Color = Color3.fromRGB(90, 96, 112)
+thinkingStroke.Thickness = 1
+thinkingStroke.Parent = thinkingCenter
+
+local thinkingSpinner = Instance.new("Frame")
+thinkingSpinner.Size = UDim2.new(0, 22, 0, 22)
+thinkingSpinner.Position = UDim2.new(0, 18, 0.5, 0)
+thinkingSpinner.AnchorPoint = Vector2.new(0, 0.5)
+thinkingSpinner.BackgroundTransparency = 1
+thinkingSpinner.Parent = thinkingCenter
+
+local tBarA = Instance.new("Frame")
+tBarA.Size = UDim2.new(0, 18, 0, 3)
+tBarA.Position = UDim2.new(0.5, 0, 0.5, 0)
+tBarA.AnchorPoint = Vector2.new(0.5, 0.5)
+tBarA.BackgroundColor3 = Color3.fromRGB(152, 204, 162)
+tBarA.BorderSizePixel = 0
+tBarA.Parent = thinkingSpinner
+
+local tBarB = Instance.new("Frame")
+tBarB.Size = UDim2.new(0, 18, 0, 3)
+tBarB.Position = UDim2.new(0.5, 0, 0.5, 0)
+tBarB.AnchorPoint = Vector2.new(0.5, 0.5)
+tBarB.Rotation = 90
+tBarB.BackgroundColor3 = Color3.fromRGB(152, 204, 162)
+tBarB.BorderSizePixel = 0
+tBarB.Parent = thinkingSpinner
+
+local thinkingLabel = Instance.new("TextLabel")
+thinkingLabel.Size = UDim2.new(1, -54, 1, 0)
+thinkingLabel.Position = UDim2.new(0, 48, 0, 0)
+thinkingLabel.BackgroundTransparency = 1
+thinkingLabel.Text = "Thinking..."
+thinkingLabel.TextColor3 = Color3.fromRGB(238, 240, 246)
+thinkingLabel.TextSize = 18
+thinkingLabel.Font = Enum.Font.GothamBold
+thinkingLabel.TextXAlignment = Enum.TextXAlignment.Left
+thinkingLabel.Parent = thinkingCenter
+
+local thinkingSpinConn = nil
+local thinkingShownAt = 0
+local lastThinkingStateKey = nil
+local searchWorkerRunning = false
+
+local function makeGameStateKey(sig, side, maxPly)
+    return tostring(roundId) .. "|" .. tostring(sig or "") .. "|" .. tostring(side or "") .. "|ply" .. tostring(maxPly or 0)
+end
+
+local function setThinkingVisible(isVisible)
+    if isVisible and isEndLockedForCurrentRound() then
+        isVisible = false
+    end
+    if isVisible and not thinkingBackdrop.Visible then
+        thinkingShownAt = os.clock()
+    elseif not isVisible then
+        thinkingShownAt = 0
+    end
+    thinkingBackdrop.Visible = isVisible
+    if isVisible then
+        if not thinkingSpinConn then
+            thinkingSpinConn = RunService.RenderStepped:Connect(function(dt)
+                thinkingSpinner.Rotation = (thinkingSpinner.Rotation + dt * 260) % 360
+            end)
+        end
+    else
+        if thinkingSpinConn then
+            thinkingSpinConn:Disconnect()
+            thinkingSpinConn = nil
+        end
+    end
+end
+
+local function setThinkingForState(isVisible, stateKey)
+    if not isVisible or isEndLockedForCurrentRound() then
+        lastThinkingStateKey = nil
+        setThinkingVisible(false)
+        return
+    end
+    if stateKey and stateKey == lastThinkingStateKey then
+        return
+    end
+    lastThinkingStateKey = stateKey
+    setThinkingVisible(true)
+end
+
+local function syncThinkingOverlay(side, maxPly, stateKey)
+    if isEndLockedForCurrentRound() or not isOurTurn(side, maxPly) then
+        if not SHOW_THINKING_ON_ENEMY_TURN or isEndLockedForCurrentRound() then
+            lastThinkingStateKey = nil
+            setThinkingVisible(false)
+            return
+        end
+        setThinkingForState(true, stateKey)
+        return
+    end
+
+    if SHOW_THINKING_WHILE_SEARCHING and searchWorkerRunning then
+        setThinkingForState(true, stateKey)
+    else
+        lastThinkingStateKey = nil
+        setThinkingVisible(false)
+    end
+end
+
 local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "KerrHub_RoChess_Gemini"
+screenGui.Name = "ChessHelperUI"
 screenGui.ResetOnSpawn = false
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-screenGui.Parent = parentGui
+screenGui.DisplayOrder = 1000
+screenGui.Parent = playerGui
 
--- Optional board overlay (attach to your 8x8 board Frame via API.SetBoardOverlay)
-local boardOverlay = nil
+local panel = Instance.new("Frame")
+panel.Name = "TextPlate"
+panel.Size = UDim2.new(0, 176, 0, 66)
+panel.Position = UDim2.new(0, 20, 0, 80)
+panel.BackgroundTransparency = 1
+panel.BorderSizePixel = 0
+panel.Active = true
+panel.Parent = screenGui
 
-local function clearOverlay()
-	for _, obj in ipairs(State.OverlayFrames) do
-		if obj and obj.Parent then obj:Destroy() end
-	end
-	table.clear(State.OverlayFrames)
-	if boardOverlay then
-		for _, child in ipairs(boardOverlay:GetChildren()) do
-			if child:IsA("Frame") and (child.Name:match("^MultiPVLine_") or child.Name:match("^ThreatTile_")) then
-				child:Destroy()
-			end
-		end
-	end
+local aspectRatio = Instance.new("UIAspectRatioConstraint")
+aspectRatio.AspectRatio = 16 / 6
+aspectRatio.DominantAxis = Enum.DominantAxis.Width
+aspectRatio.Parent = panel
+
+local dragDetector = Instance.new("UIDragDetector")
+dragDetector.Parent = panel
+
+local shadow = Instance.new("Frame")
+shadow.Size = UDim2.new(1, 0, 1, 0)
+shadow.Position = UDim2.new(0, 3, 0, 4)
+shadow.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+shadow.BackgroundTransparency = 0.35
+shadow.BorderSizePixel = 0
+shadow.ZIndex = 1
+shadow.Parent = panel
+
+local shadowCorner = Instance.new("UICorner")
+shadowCorner.CornerRadius = UDim.new(0, 5)
+shadowCorner.Parent = shadow
+
+local plate = Instance.new("Frame")
+plate.Size = UDim2.new(1, 0, 1, 0)
+plate.BackgroundColor3 = Color3.fromRGB(43, 48, 46)
+plate.BorderSizePixel = 0
+plate.ZIndex = 2
+plate.Parent = panel
+
+local plateCorner = Instance.new("UICorner")
+plateCorner.CornerRadius = UDim.new(0, 5)
+plateCorner.Parent = plate
+
+local plateOutline = Instance.new("UIStroke")
+plateOutline.Color = Color3.fromRGB(126, 171, 135)
+plateOutline.Thickness = 2
+plateOutline.Parent = plate
+
+local PLATE_TEXT = "KERR HUB AI 📡"
+
+local textShadow = Instance.new("TextLabel")
+textShadow.Size = UDim2.new(1, -16, 1, -8)
+textShadow.Position = UDim2.new(0, 9, 0, 5)
+textShadow.BackgroundTransparency = 1
+textShadow.Text = PLATE_TEXT
+textShadow.TextColor3 = Color3.fromRGB(0, 0, 0)
+textShadow.TextTransparency = 0.25
+textShadow.TextSize = 16
+textShadow.Font = Enum.Font.GothamBold
+textShadow.TextWrapped = true
+textShadow.ZIndex = 3
+textShadow.Parent = plate
+
+local plateText = Instance.new("TextLabel")
+plateText.Size = UDim2.new(1, -16, 1, -8)
+plateText.Position = UDim2.new(0, 8, 0, 4)
+plateText.BackgroundTransparency = 1
+plateText.Text = PLATE_TEXT
+plateText.TextColor3 = Color3.fromRGB(152, 204, 162)
+plateText.TextSize = 16
+plateText.Font = Enum.Font.GothamBold
+plateText.TextWrapped = true
+plateText.TextStrokeColor3 = Color3.fromRGB(14, 18, 15)
+plateText.TextStrokeTransparency = 0.35
+plateText.ZIndex = 4
+plateText.Parent = plate
+
+local overlay = nil
+local whiteSet = nil
+local blackSet = nil
+
+local function makeOverlaySet(parent, color)
+    local from = Instance.new("Frame")
+    from.Size = UDim2.new(0.125, 0, 0.125, 0)
+    from.BackgroundColor3 = color
+    from.BackgroundTransparency = 0.55
+    from.BorderSizePixel = 3
+    from.BorderColor3 = color
+    from.ZIndex = 101
+    from.Visible = false
+    from.Parent = parent
+
+    local to = Instance.new("Frame")
+    to.Size = UDim2.new(0.08, 0, 0.08, 0)
+    to.AnchorPoint = Vector2.new(0.5, 0.5)
+    to.BackgroundColor3 = color
+    to.BackgroundTransparency = 0.05
+    to.BorderSizePixel = 0
+    to.ZIndex = 102
+    to.Visible = false
+    to.Parent = parent
+
+    return { from = from, to = to }
 end
 
-local function addSegment(container, x1, y1, x2, y2, style, zIdx, name)
-	local sz = container.AbsoluteSize
-	local p1 = Vector2.new(x1 * sz.X, y1 * sz.Y)
-	local p2 = Vector2.new(x2 * sz.X, y2 * sz.Y)
-	local d = p2 - p1
-	if d.Magnitude < 2 then return end
+local function ensureOverlay()
+    if not boardFrame or not boardFrame.Parent then
+        boardFrame = root:FindFirstChild("Board")
+        if boardFrame then
+            piecesFrame = boardFrame:FindFirstChild("Pieces") or piecesFrame
+        end
+    end
+    if not boardFrame then return end
 
-	local seg = Instance.new("Frame")
-	seg.Name = name
-	seg.AnchorPoint = Vector2.new(0.5, 0.5)
-	seg.Position = UDim2.fromOffset((p1.X + p2.X) * 0.5, (p1.Y + p2.Y) * 0.5)
-	seg.Size = UDim2.fromOffset(d.Magnitude, style.Thickness)
-	seg.Rotation = math.deg(math.atan2(d.Y, d.X))
-	seg.BackgroundColor3 = style.Color
-	seg.BackgroundTransparency = style.Transparency
-	seg.BorderSizePixel = 0
-	seg.ZIndex = zIdx
-	seg.Parent = container
-	Instance.new("UICorner", seg).CornerRadius = UDim.new(1, 0)
+    if not overlay or not overlay.Parent or overlay.Parent ~= boardFrame then
+        local oldOverlay = boardFrame:FindFirstChild("ChessHelperOverlay")
+        if oldOverlay then oldOverlay:Destroy() end
 
-	local tip = Instance.new("Frame")
-	tip.Name = "Tip"
-	tip.AnchorPoint = Vector2.new(0.5, 0.5)
-	tip.Position = UDim2.fromOffset(p2.X, p2.Y)
-	tip.Size = UDim2.fromOffset(style.Thickness * 2.3, style.Thickness * 2.3)
-	tip.BackgroundColor3 = style.Color
-	tip.BackgroundTransparency = style.Transparency
-	tip.BorderSizePixel = 0
-	tip.ZIndex = zIdx + 1
-	tip.Parent = container
-	Instance.new("UICorner", tip).CornerRadius = UDim.new(1, 0)
+        overlay = Instance.new("Frame")
+        overlay.Name = "ChessHelperOverlay"
+        overlay.Size = UDim2.new(1, 0, 1, 0)
+        overlay.BackgroundTransparency = 1
+        overlay.ZIndex = 100
+        overlay.Visible = true
+        overlay.Parent = boardFrame
 
-	table.insert(State.OverlayFrames, seg)
-	table.insert(State.OverlayFrames, tip)
+        whiteSet = makeOverlaySet(overlay, Color3.fromRGB(255, 215, 0))
+        blackSet = makeOverlaySet(overlay, Color3.fromRGB(210, 80, 255))
+    else
+        overlay.Visible = true
+    end
 end
 
-local mainCard = Instance.new("Frame")
-mainCard.Name = "MainCard"
-mainCard.AnchorPoint = Vector2.new(0.5, 0.5)
-mainCard.Position = UDim2.fromScale(0.5, 0.5)
-mainCard.Size = UDim2.fromOffset(368, 224)
-mainCard.BackgroundColor3 = THEME.Bg
-mainCard.BorderSizePixel = 0
-mainCard.ClipsDescendants = true
-mainCard.Parent = screenGui
-Instance.new("UICorner", mainCard).CornerRadius = UDim.new(0, 14)
+ensureOverlay()
 
-local cardStroke = Instance.new("UIStroke")
-cardStroke.Color = THEME.Border
-cardStroke.Thickness = 1.2
-cardStroke.Transparency = 0.25
-cardStroke.Parent = mainCard
-
--- Snowfall layer
-if CONFIG.EnableSnow then
-	local snowLayer = Instance.new("Frame")
-	snowLayer.Name = "SnowLayer"
-	snowLayer.Size = UDim2.fromScale(1, 1)
-	snowLayer.BackgroundTransparency = 1
-	snowLayer.ZIndex = 1
-	snowLayer.Parent = mainCard
-
-	local flakes = {}
-	for i = 1, 14 do
-		local f = Instance.new("Frame")
-		f.Size = UDim2.fromOffset(3, 3)
-		f.Position = UDim2.fromScale(math.random(), math.random())
-		f.BackgroundColor3 = Color3.fromRGB(226, 232, 240)
-		f.BackgroundTransparency = 0.72
-		f.BorderSizePixel = 0
-		f.ZIndex = 1
-		f.Parent = snowLayer
-		Instance.new("UICorner", f).CornerRadius = UDim.new(1, 0)
-		table.insert(flakes, { frame = f, speed = 0.06 + math.random() * 0.08, drift = (math.random() - 0.5) * 0.03 })
-	end
-
-	RunService.RenderStepped:Connect(function(dt)
-		if State.Minimized then return end
-		for _, fl in ipairs(flakes) do
-			local p = fl.frame.Position
-			local ny = p.Y.Scale + fl.speed * dt
-			local nx = p.X.Scale + fl.drift * dt
-			if ny > 1.02 then ny = -0.04; nx = math.random() end
-			if nx < 0 then nx = 1 elseif nx > 1 then nx = 0 end
-			fl.frame.Position = UDim2.fromScale(nx, ny)
-		end
-	end)
+local function engineToVisual(idx, orientation)
+    local r, f = rankOf(idx), fileOf(idx)
+    if orientation == "w" then return f, 7 - r end
+    return 7 - f, r
 end
 
--- Header (draggable)
-local header = Instance.new("Frame")
-header.Name = "Header"
-header.Size = UDim2.new(1, 0, 0, 44)
-header.BackgroundColor3 = THEME.Header
-header.BorderSizePixel = 0
-header.ZIndex = 4
-header.Parent = mainCard
+local function placeSet(setObj, move, orientation)
+    if not setObj then return end
+    if not move then
+        setObj.from.Visible = false
+        setObj.to.Visible = false
+        return
+    end
 
-local titleLbl = Instance.new("TextLabel")
-titleLbl.Position = UDim2.fromOffset(14, 4)
-titleLbl.Size = UDim2.new(1, -170, 0, 20)
-titleLbl.BackgroundTransparency = 1
-titleLbl.Text = CONFIG.Title
-titleLbl.TextColor3 = THEME.Text
-titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-titleLbl.Font = Enum.Font.GothamBold
-titleLbl.TextSize = 14
-titleLbl.ZIndex = 5
-titleLbl.Parent = header
+    local fvx, fvy = engineToVisual(move.from, orientation)
+    local tvx, tvy = engineToVisual(move.to, orientation)
 
-local subLbl = Instance.new("TextLabel")
-subLbl.Position = UDim2.fromOffset(14, 23)
-subLbl.Size = UDim2.new(1, -170, 0, 16)
-subLbl.BackgroundTransparency = 1
-subLbl.Text = CONFIG.SubTitle
-subLbl.TextColor3 = THEME.SubText
-subLbl.TextXAlignment = Enum.TextXAlignment.Left
-subLbl.Font = Enum.Font.Gotham
-titleLbl.TextSize = 14
-subLbl.TextSize = 11
-subLbl.ZIndex = 5
-subLbl.Parent = header
-
-local discordBtn = Instance.new("TextButton")
-discordBtn.Position = UDim2.new(1, -142, 0.5, -13)
-discordBtn.Size = UDim2.fromOffset(72, 26)
-discordBtn.BackgroundColor3 = THEME.Chip
-discordBtn.Text = "Discord"
-discordBtn.TextColor3 = Color3.fromRGB(147, 197, 253)
-discordBtn.Font = Enum.Font.GothamBold
-discordBtn.TextSize = 11
-discordBtn.ZIndex = 5
-discordBtn.Parent = header
-Instance.new("UICorner", discordBtn).CornerRadius = UDim.new(1, 0)
-
-local minBtn = Instance.new("TextButton")
-minBtn.Position = UDim2.new(1, -62, 0.5, -13)
-minBtn.Size = UDim2.fromOffset(26, 26)
-minBtn.BackgroundColor3 = THEME.Chip
-minBtn.Text = "-"
-minBtn.TextColor3 = THEME.Text
-minBtn.Font = Enum.Font.GothamBold
-minBtn.TextSize = 14
-minBtn.ZIndex = 5
-minBtn.Parent = header
-Instance.new("UICorner", minBtn).CornerRadius = UDim.new(1, 0)
-
-local closeBtn = Instance.new("TextButton")
-closeBtn.Position = UDim2.new(1, -32, 0.5, -13)
-closeBtn.Size = UDim2.fromOffset(26, 26)
-closeBtn.BackgroundColor3 = Color3.fromRGB(127, 29, 29)
-closeBtn.Text = "X"
-closeBtn.TextColor3 = THEME.Text
-closeBtn.Font = Enum.Font.GothamBold
-closeBtn.TextSize = 12
-closeBtn.ZIndex = 5
-closeBtn.Parent = header
-Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(1, 0)
-
--- Drag logic
-do
-	local dragging, dragStart, startPos = false, nil, nil
-	header.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = true
-			dragStart = input.Position
-			startPos = mainCard.Position
-		end
-	end)
-	UserInputService.InputChanged:Connect(function(input)
-		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-			local d = input.Position - dragStart
-			mainCard.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-		end
-	end)
-	UserInputService.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = false
-		end
-	end)
+    setObj.from.Position = UDim2.new(fvx * 0.125, 0, fvy * 0.125, 0)
+    setObj.to.Position = UDim2.new((tvx + 0.5) * 0.125, 0, (tvy + 0.5) * 0.125, 0)
+    setObj.from.Visible = true
+    setObj.to.Visible = true
 end
 
--- Body
-local body = Instance.new("Frame")
-body.Name = "Body"
-body.Position = UDim2.fromOffset(0, 44)
-body.Size = UDim2.new(1, 0, 1, -44)
-body.BackgroundTransparency = 1
-body.ZIndex = 3
-body.Parent = mainCard
+local currentOrientation = "w"
+local prevGrid = nil
+local latestGrid = nil
+local latestSig = nil
+local trackedMaxPly = 0
+local lastPlyObserved = 0
+local lastPlyChangeAt = os.clock()
+local moveWaitSeq = 0
+local moveAnimBlockUntil = 0
+local searchData = nil
+local boardVersion = 0
+local renderSeq = 0
+local pendingSearch = nil
+local lastQueuedKey = nil
+local lastSearchCompletedKey = nil
+local lastSearchAttemptAt = 0
+local lastRenderKey = nil
+local lastBoardChange = os.clock()
+local scheduleScan
 
-local enableLbl = Instance.new("TextLabel")
-enableLbl.Position = UDim2.fromOffset(14, 12)
-enableLbl.Size = UDim2.new(1, -100, 0, 20)
-enableLbl.BackgroundTransparency = 1
-enableLbl.Text = "Gemini Overlay Toggle"
-enableLbl.TextColor3 = THEME.Text
-enableLbl.TextXAlignment = Enum.TextXAlignment.Left
-enableLbl.Font = Enum.Font.GothamBold
-enableLbl.TextSize = 13
-enableLbl.ZIndex = 4
-enableLbl.Parent = body
-
-local track = Instance.new("TextButton")
-track.AnchorPoint = Vector2.new(1, 0)
-track.Position = UDim2.new(1, -14, 0, 8)
-track.Size = UDim2.fromOffset(56, 30)
-track.BackgroundColor3 = THEME.TrackOff
-track.Text = ""
-track.AutoButtonColor = false
-track.ZIndex = 4
-track.Parent = body
-Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
-
-local knob = Instance.new("Frame")
-knob.AnchorPoint = Vector2.new(0, 0.5)
-knob.Position = UDim2.new(0, 4, 0.5, 0)
-knob.Size = UDim2.fromOffset(22, 22)
-knob.BackgroundColor3 = THEME.Knob
-knob.ZIndex = 5
-knob.Parent = track
-Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
-
-local statusLbl = Instance.new("TextLabel")
-statusLbl.Position = UDim2.fromOffset(14, 34)
-statusLbl.Size = UDim2.new(1, -85, 0, 18)
-statusLbl.BackgroundTransparency = 1
-statusLbl.Text = "Paused • Bridge 127.0.0.1:8765"
-statusLbl.TextColor3 = THEME.SubText
-statusLbl.TextXAlignment = Enum.TextXAlignment.Left
-statusLbl.Font = Enum.Font.Gotham
-statusLbl.TextSize = 11
-statusLbl.ZIndex = 4
-statusLbl.Parent = body
-
-local pvBox = Instance.new("TextLabel")
-pvBox.Position = UDim2.fromOffset(14, 58)
-pvBox.Size = UDim2.new(1, -28, 0, 56)
-pvBox.BackgroundColor3 = THEME.Panel
-pvBox.Text = "Top-3 lines & eval will render here once board updates are fed."
-pvBox.TextColor3 = THEME.Text
-pvBox.TextWrapped = true
-pvBox.TextXAlignment = Enum.TextXAlignment.Left
-pvBox.TextYAlignment = Enum.TextYAlignment.Top
-pvBox.Font = Enum.Font.Code
-pvBox.TextSize = 11
-pvBox.ZIndex = 4
-pvBox.Parent = body
-Instance.new("UICorner", pvBox).CornerRadius = UDim.new(0, 8)
-local pvPad = Instance.new("UIPadding")
-pvPad.PaddingLeft = UDim.new(0, 8)
-pvPad.PaddingRight = UDim.new(0, 8)
-pvPad.PaddingTop = UDim.new(0, 6)
-pvPad.Parent = pvBox
-
-local function makeChip(text, x, w)
-	local b = Instance.new("TextButton")
-	b.Position = UDim2.new(0, x, 1, -42)
-	b.Size = UDim2.fromOffset(w, 28)
-	b.BackgroundColor3 = THEME.Chip
-	b.Text = text
-	b.TextColor3 = THEME.Text
-	b.Font = Enum.Font.GothamBold
-	b.TextSize = 11
-	b.ZIndex = 4
-	b.Parent = body
-	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
-	return b
+local function bumpStateVersion(clearSearch)
+    boardVersion = boardVersion + 1
+    renderSeq = renderSeq + 1
+    lastQueuedKey = nil
+    lastSearchCompletedKey = nil
+    if clearSearch then
+        searchData = nil
+        lastRenderKey = nil
+    end
 end
 
-local depthChip = makeChip("D:" .. CONFIG.DepthSteps[State.DepthIndex], 14, 58)
-local flipChip = makeChip("W", 78, 42)
-local ghostChip = makeChip("PV:ON", 126, 62)
-local autoChip = makeChip("Auto:OFF", 194, 78)
-local fenChip = makeChip("FEN", 278, 76)
+local function renderFromSearchData(orientation)
+    ensureOverlay()
+    local seq = renderSeq
+    currentOrientation = orientation
+    placeSet(whiteSet, nil, orientation)
+    placeSet(blackSet, nil, orientation)
 
-local function renderPayload(payload, grid, side)
-	clearOverlay()
-	if not boardOverlay or type(payload) ~= "table" then return {} end
+    if isEndLockedForCurrentRound() then
+        setThinkingForState(false, nil)
+        return
+    end
 
-	if grid and side then
-		local sz = boardOverlay.AbsoluteSize
-		for i, item in ipairs(findHanging(grid, side)) do
-			local nx, ny = squareToNorm(item.square, State.FlipBoard)
-			if nx and ny then
-				local tile = Instance.new("Frame")
-				tile.Name = "ThreatTile_" .. i
-				tile.AnchorPoint = Vector2.new(0.5, 0.5)
-				tile.Position = UDim2.fromOffset(nx * sz.X, ny * sz.Y)
-				tile.Size = UDim2.fromOffset(sz.X / 8 * 0.88, sz.Y / 8 * 0.88)
-				tile.BackgroundTransparency = 1
-				tile.ZIndex = 6
-				tile.Parent = boardOverlay
-				local st = Instance.new("UIStroke")
-				st.Color = Color3.fromRGB(244, 63, 94)
-				st.Thickness = 2
-				st.Transparency = 0.25
-				st.Parent = tile
-				table.insert(State.OverlayFrames, tile)
-			end
-		end
-	end
+    if seq ~= renderSeq then return end
+    if not searchData or not searchData.bestMove then return end
 
-	local lines = {}
-	if type(payload.lines) == "table" then
-		for i = 1, math.min(#payload.lines, CONFIG.MultiPV) do
-			local e = payload.lines[i]
-			local pv = type(e.pv) == "table" and e.pv or {}
-			local mv = e.bestmove or pv[1]
-			if mv then table.insert(lines, { rank = i, bestmove = mv, eval = e.eval or "0", pv = pv }) end
-		end
-	elseif payload.bestmove then
-		table.insert(lines, { rank = 1, bestmove = payload.bestmove, eval = payload.eval or "0", pv = { payload.bestmove } })
-	end
+    local ourSide = selectedSide(orientation)
+    local maxPly = getMaxPly()
+    if searchData.roundId ~= roundId or searchData.version ~= boardVersion or searchData.ply ~= maxPly then
+        return
+    end
+    if searchData.side ~= ourSide or not isOurTurn(ourSide, maxPly) then
+        return
+    end
 
-	for idx = #lines, 1, -1 do
-		local ln = lines[idx]
-		local st = LINE_STYLES[ln.rank] or LINE_STYLES[3]
-		local x1, y1 = squareToNorm(ln.bestmove:sub(1, 2), State.FlipBoard)
-		local x2, y2 = squareToNorm(ln.bestmove:sub(3, 4), State.FlipBoard)
-		if x1 and x2 then
-			addSegment(boardOverlay, x1, y1, x2, y2, st, 10 + (4 - ln.rank) * 3, "MultiPVLine_" .. ln.rank)
-		end
-	end
+    local move = searchData.bestMove
+    local key = tostring(roundId) .. "|" .. searchData.key .. "|ply" .. tostring(maxPly) .. "|v" .. tostring(boardVersion)
+    if lastRenderKey ~= key then
+        log("Rendering", searchData.side, squareName(move.from) .. squareName(move.to), "maxPly=" .. tostring(maxPly))
+        lastRenderKey = key
+    end
 
-	if State.ShowGhostPV and lines[1] and type(lines[1].pv) == "table" then
-		for i = 2, math.min(#lines[1].pv, 3) do
-			local uci = lines[1].pv[i]
-			local x1, y1 = squareToNorm(uci:sub(1, 2), State.FlipBoard)
-			local x2, y2 = squareToNorm(uci:sub(3, 4), State.FlipBoard)
-			if x1 and x2 then
-				addSegment(boardOverlay, x1, y1, x2, y2, { Color = Color3.fromRGB(192, 132, 252), Thickness = 2, Transparency = 0.62 }, 8, "MultiPVLine_Ghost_" .. i)
-			end
-		end
-	end
-
-	local parts = {}
-	for _, ln in ipairs(lines) do
-		local seq = (#ln.pv > 0) and table.concat(ln.pv, " ", 1, math.min(#ln.pv, 3)) or ln.bestmove
-		table.insert(parts, string.format("#%d %s (%s)", ln.rank, seq, tostring(ln.eval)))
-	end
-	pvBox.Text = (#parts > 0) and table.concat(parts, "\n") or "No legal lines returned."
-	return lines
+    if searchData.side == "b" then
+        placeSet(blackSet, move, orientation)
+    else
+        placeSet(whiteSet, move, orientation)
+    end
 end
 
-local function pulseAlert(kind, ms, fen)
-	local col = THEME.TrackOn
-	local tag = "READY"
-	if kind == "BLUNDER_DROP" then col = THEME.WarnOn; tag = "EVAL DROP"
-	elseif kind == "TACTICAL_GAIN" then col = Color3.fromRGB(34, 197, 94); tag = "SPIKE" end
-	cardStroke.Color = col
-	statusLbl.Text = string.format("%s • %d ms • %s", tag, math.floor(ms or 0), detectOpening(fen))
-	TweenService:Create(cardStroke, TweenInfo.new(0.25), { Thickness = 2.2 }):Play()
-	task.delay(0.6, function()
-		if cardStroke and cardStroke.Parent then
-			TweenService:Create(cardStroke, TweenInfo.new(0.4), { Thickness = 1.2 }):Play()
-		end
-	end)
+local function runSearch(request)
+    if isEndLockedForCurrentRound() or request.roundId ~= roundId or not isOurTurn(request.side, request.maxPly) then
+        setThinkingForState(false, nil)
+        return
+    end
+
+    log("Search started", "side=" .. request.side, "ply=" .. tostring(request.maxPly), "version=" .. request.version)
+
+    local st = Engine.NewState()
+    for i = 0, 63 do st.b[i] = request.grid[i] end
+    st.castling = inferCastling(st.b)
+    st.side = request.side
+
+    local function shouldAbort()
+        return boardVersion ~= request.version or roundId ~= request.roundId or isEndLockedForCurrentRound()
+    end
+
+    local bestMove = Engine.BestMove(st, 8, 1500000, 2.6, shouldAbort)
+    if shouldAbort() then
+        log("Search cancelled because board/ply/round changed or round ended")
+        lastQueuedKey = nil
+        return
+    end
+
+    local key = request.sig .. "|" .. request.side .. "|ply" .. tostring(request.maxPly)
+    searchData = {
+        side = request.side,
+        bestMove = bestMove,
+        sig = request.sig,
+        key = key,
+        version = request.version,
+        roundId = request.roundId,
+        ply = request.maxPly,
+    }
+    lastSearchCompletedKey = key
+
+    if bestMove then
+        log("Search complete", request.side,
+            squareName(bestMove.from) .. squareName(bestMove.to),
+            "nodes=" .. moveCounter)
+    else
+        warnLog("No legal move returned for", request.side)
+    end
+
+    if boardVersion == request.version and roundId == request.roundId and getMaxPly() == request.maxPly and not isEndLockedForCurrentRound() then
+        renderFromSearchData(request.orientation)
+    end
 end
 
-local function syncToggle()
-	TweenService:Create(knob, TweenInfo.new(0.15), { Position = UDim2.new(0, State.Enabled and 30 or 4, 0.5, 0) }):Play()
-	TweenService:Create(track, TweenInfo.new(0.15), { BackgroundColor3 = State.Enabled and THEME.TrackOn or THEME.TrackOff }):Play()
-	if not State.Enabled then
-		clearOverlay()
-		State.LastFen = nil
-		statusLbl.Text = "Paused • Bridge 127.0.0.1:8765"
-	else
-		statusLbl.Text = "Armed • Waiting for board FEN"
-	end
+local function startSearchWorker()
+    if searchWorkerRunning then return end
+    if isEndLockedForCurrentRound() or not pendingSearch then
+        setThinkingForState(false, nil)
+        return
+    end
+    if pendingSearch.roundId ~= roundId or not isOurTurn(pendingSearch.side, pendingSearch.maxPly) then
+        pendingSearch = nil
+        setThinkingForState(false, nil)
+        return
+    end
+
+    searchWorkerRunning = true
+    if SHOW_THINKING_WHILE_SEARCHING then
+        setThinkingForState(true, makeGameStateKey(pendingSearch.sig, pendingSearch.side, pendingSearch.maxPly))
+    else
+        setThinkingForState(false, nil)
+    end
+    log("Search worker started")
+
+    task.spawn(function()
+        while pendingSearch and not isEndLockedForCurrentRound() do
+            local request = pendingSearch
+            pendingSearch = nil
+
+            if request.roundId ~= roundId or not isOurTurn(request.side, request.maxPly) then
+                continue
+            end
+
+            local ok, err = pcall(function()
+                runSearch(request)
+            end)
+            if not ok then
+                warnLog("Search error:", tostring(err))
+                lastQueuedKey = nil
+            end
+        end
+
+        pendingSearch = nil
+        searchWorkerRunning = false
+        setThinkingForState(false, nil)
+        log("Search worker idle")
+        if pendingSearch and not isEndLockedForCurrentRound() then startSearchWorker() end
+    end)
 end
 
-track.MouseButton1Click:Connect(function()
-	playClick()
-	State.Enabled = not State.Enabled
-	syncToggle()
+local function queueSearch(grid, orientation, sig, maxPly, bumpVersion)
+    if isEndLockedForCurrentRound() then
+        pendingSearch = nil
+        setThinkingForState(false, nil)
+        return
+    end
+    if bumpVersion then bumpStateVersion(false) end
+
+    local side = selectedSide(orientation)
+    if not isOurTurn(side, maxPly) then
+        setThinkingForState(false, nil)
+        return
+    end
+
+    local key = tostring(roundId) .. "|" .. sig .. "|" .. side .. "|ply" .. tostring(maxPly)
+    if key == lastQueuedKey and not bumpVersion then return end
+
+    lastQueuedKey = key
+    lastSearchAttemptAt = os.clock()
+    pendingSearch = {
+        grid = grid,
+        orientation = orientation,
+        sig = sig,
+        side = side,
+        maxPly = maxPly,
+        version = boardVersion,
+        roundId = roundId,
+    }
+
+    log("Queued search", "side=" .. side, "ply=" .. tostring(maxPly), "version=" .. boardVersion, "round=" .. roundId)
+    startSearchWorker()
+end
+
+local function hideCurrentMove()
+    searchData = nil
+    lastRenderKey = nil
+    renderFromSearchData(currentOrientation)
+end
+
+local function lockEndForSignature(sig)
+    if not sig then return end
+    if endGameLock.active and endGameLock.signature == sig and endGameLock.roundId == roundId then
+        return
+    end
+    endGameLock.active = true
+    endGameLock.signature = sig
+    endGameLock.roundId = roundId
+    pendingSearch = nil
+    lastThinkingStateKey = nil
+    bumpStateVersion(true)
+    hideCurrentMove()
+    setThinkingVisible(false)
+    log("End-game lock engaged for round", roundId, ":", sig)
+end
+
+local function unlockRound(reason)
+    roundId = roundId + 1
+    endGameLock.active = false
+    endLockArmed = false
+    endLockSawClear = false
+    endGameLock.signature = nil
+    endGameLock.roundId = 0
+    lockedOrientation = nil
+    prevGrid = nil
+    latestGrid = nil
+    latestSig = nil
+    trackedMaxPly = getMaxPly()
+    lastPlyObserved = trackedMaxPly
+    lastPlyChangeAt = os.clock()
+    moveWaitSeq = moveWaitSeq + 1
+    moveAnimBlockUntil = 0
+    pendingSearch = nil
+    lastThinkingStateKey = nil
+    lastQueuedKey = nil
+    lastSearchCompletedKey = nil
+    lastSearchAttemptAt = 0
+    lastBoardChange = os.clock()
+    bumpStateVersion(true)
+    ensureOverlay()
+    setThinkingVisible(false)
+    hideCurrentMove()
+    log("Round unlocked (" .. tostring(reason) .. "); new roundId=" .. tostring(roundId))
+end
+
+local function syncEndLockWithGameState()
+    local endSig = getRoundEndSignature()
+    local maxPly = getMaxPly()
+
+    if endSig then
+        if isMoveListClearedToRow1() and maxPly == 0 then
+            if endGameLock.active then
+                unlockRound("movelist_cleared_row1")
+            end
+            return false
+        end
+
+        if not endLockArmed then
+            return false
+        end
+
+        lockEndForSignature(endSig)
+        return true
+    end
+
+    if endGameLock.active then
+        unlockRound("strip_cleared")
+    end
+
+    if not endLockArmed then
+        endLockSawClear = true
+        if endLockSawClear and maxPly >= MIN_PLIES_BEFORE_END_LOCK then
+            endLockArmed = true
+            log("End-game detection armed at ply", maxPly)
+        end
+    end
+
+    return false
+end
+
+local function recheckBoardState(reason)
+    if syncEndLockWithGameState() then
+        return nil
+    end
+
+    local maxPly = getMaxPly()
+    local ok, grid, orientation, recognized, whiteCount, blackCount = pcall(readBoard, maxPly)
+    if not ok or not grid then
+        return nil
+    end
+
+    local sig = gridSig(grid)
+    local side = selectedSide(orientation)
+    local stateKey = makeGameStateKey(sig, side, maxPly)
+
+    return {
+        reason = reason,
+        maxPly = maxPly,
+        grid = grid,
+        orientation = orientation,
+        sig = sig,
+        side = side,
+        stateKey = stateKey,
+        recognized = recognized,
+        whiteCount = whiteCount,
+        blackCount = blackCount,
+    }
+end
+
+local function forceRecalculate(reason)
+    unlockRound("force_" .. tostring(reason))
+    local maxPly = getMaxPly()
+    if syncEndLockWithGameState() then
+        return false
+    end
+
+    local ok, grid, orientation, recognized, whiteCount, blackCount = pcall(readBoard, maxPly)
+    if not ok or not grid then
+        warnLog("Recalculation could not read board:", tostring(orientation))
+        setThinkingForState(false, nil)
+        return false
+    end
+
+    latestGrid = grid
+    latestSig = gridSig(grid)
+    currentOrientation = orientation
+
+    log("Recalculating:", reason,
+        "side=" .. selectedSide(orientation),
+        "maxPly=" .. tostring(maxPly),
+        "recognized=" .. tostring(recognized),
+        "white=" .. tostring(whiteCount),
+        "black=" .. tostring(blackCount))
+
+    if isOurTurn(selectedSide(orientation), maxPly) then
+        queueSearch(grid, orientation, latestSig, maxPly, false)
+    else
+        setThinkingForState(false, nil)
+    end
+    return true
+end
+
+local MOVE_ANIM_WAIT = 0.25
+local SETTLE_TIME = 0.04
+local MAX_PLY_SYNC_WAIT = 0.15
+local FALLBACK_POLL_INTERVAL = 0.4
+local MAX_THINKING_WATCHDOG = 4.5
+local scanScheduled = false
+local pieceConns = {}
+local moveListConns = {}
+local gameStripConn = nil
+
+local function processBoardScan(ignoreAnimBlock)
+    ensureOverlay()
+    if syncEndLockWithGameState() then
+        return
+    end
+
+    if not ignoreAnimBlock and os.clock() < moveAnimBlockUntil then
+        return
+    end
+
+    local snap = recheckBoardState("scan")
+    if not snap then
+        return
+    end
+
+    local maxPly = snap.maxPly
+    local grid = snap.grid
+    local orientation = snap.orientation
+    local sig = snap.sig
+    local side = snap.side
+    local stateKey = snap.stateKey
+    local orientationChanged = orientation ~= currentOrientation
+
+    if maxPly ~= lastPlyObserved then
+        lastPlyObserved = maxPly
+        lastPlyChangeAt = os.clock()
+        bumpStateVersion(true)
+        hideCurrentMove()
+    end
+
+    if sig ~= latestSig then
+        prevGrid = latestGrid
+        latestGrid = grid
+        latestSig = sig
+        lastBoardChange = os.clock()
+        pendingSearch = nil
+        currentOrientation = orientation
+        bumpStateVersion(true)
+        hideCurrentMove()
+
+        log("Board changed", "orientation=" .. orientation,
+            "maxPly=" .. tostring(maxPly),
+            "recognized=" .. tostring(snap.recognized),
+            "white=" .. tostring(snap.whiteCount),
+            "black=" .. tostring(snap.blackCount),
+            "version=" .. boardVersion)
+    elseif orientationChanged then
+        currentOrientation = orientation
+        renderFromSearchData(orientation)
+        log("Orientation changed to", orientation)
+    end
+
+    if not isOurTurn(side, maxPly) then
+        if searchWorkerRunning or pendingSearch then
+            pendingSearch = nil
+            bumpStateVersion(true)
+        end
+        hideCurrentMove()
+        syncThinkingOverlay(side, maxPly, stateKey)
+        return
+    end
+
+    if prevGrid and maxPly > 0 and (os.clock() - lastPlyChangeAt) > MAX_PLY_SYNC_WAIT then
+        local expectedPly = (side == "w") and 2 or 1
+        if maxPly < expectedPly then
+            return
+        end
+    end
+
+    if latestGrid and latestSig and os.clock() - lastBoardChange >= SETTLE_TIME then
+        local fresh = recheckBoardState("pre_search")
+        if not fresh or fresh.sig ~= latestSig or fresh.maxPly ~= maxPly then
+            return
+        end
+
+        local key = fresh.stateKey
+        if key ~= lastQueuedKey then
+            queueSearch(fresh.grid, fresh.orientation, fresh.sig, fresh.maxPly, false)
+        elseif lastSearchCompletedKey == (fresh.sig .. "|" .. fresh.side .. "|ply" .. tostring(fresh.maxPly)) then
+            syncThinkingOverlay(fresh.side, fresh.maxPly, key)
+            renderFromSearchData(fresh.orientation)
+        elseif not searchWorkerRunning and not pendingSearch
+            and os.clock() - lastSearchAttemptAt >= 0.6 then
+            warnLog("Search appears unfinished; retrying", "side=" .. side)
+            queueSearch(fresh.grid, fresh.orientation, fresh.sig, fresh.maxPly, true)
+        end
+    end
+end
+
+scheduleScan = function(delayOverride)
+    if scanScheduled then return end
+    scanScheduled = true
+    local waitTime = delayOverride or SETTLE_TIME
+    task.delay(waitTime, function()
+        scanScheduled = false
+        processBoardScan(false)
+    end)
+end
+
+local function disconnectPiece(obj)
+    local list = pieceConns[obj]
+    if not list then return end
+    for _, conn in ipairs(list) do
+        conn:Disconnect()
+    end
+    pieceConns[obj] = nil
+end
+
+local function watchPiece(obj)
+    if not obj:IsA("ImageLabel") then return end
+    disconnectPiece(obj)
+    pieceConns[obj] = {
+        obj:GetPropertyChangedSignal("Image"):Connect(function()
+            if os.clock() >= moveAnimBlockUntil then scheduleScan() end
+        end),
+        obj:GetPropertyChangedSignal("Position"):Connect(function()
+            if os.clock() >= moveAnimBlockUntil then scheduleScan() end
+        end),
+        obj:GetPropertyChangedSignal("Visible"):Connect(function()
+            if os.clock() >= moveAnimBlockUntil then scheduleScan() end
+        end),
+    }
+end
+
+for _, child in ipairs(piecesFrame:GetChildren()) do
+    watchPiece(child)
+end
+
+piecesFrame.ChildAdded:Connect(function(child)
+    watchPiece(child)
+    if os.clock() >= moveAnimBlockUntil then scheduleScan() end
 end)
 
-depthChip.MouseButton1Click:Connect(function()
-	playClick()
-	State.DepthIndex = (State.DepthIndex % #CONFIG.DepthSteps) + 1
-	depthChip.Text = "D:" .. tostring(CONFIG.DepthSteps[State.DepthIndex])
-	State.LastFen = nil
+piecesFrame.ChildRemoved:Connect(function(child)
+    disconnectPiece(child)
+    if os.clock() >= moveAnimBlockUntil then scheduleScan() end
 end)
 
-flipChip.MouseButton1Click:Connect(function()
-	playClick()
-	State.FlipBoard = not State.FlipBoard
-	flipChip.Text = State.FlipBoard and "B" or "W"
-	if State.LastPayload then
-		renderPayload(State.LastPayload, State.LastGrid, State.LastSide)
-	end
-end)
+local function onMoveListMutated()
+    local newMaxPly = getMaxPly()
 
-ghostChip.MouseButton1Click:Connect(function()
-	playClick()
-	State.ShowGhostPV = not State.ShowGhostPV
-	ghostChip.Text = State.ShowGhostPV and "PV:ON" or "PV:OFF"
-	if State.LastPayload then
-		renderPayload(State.LastPayload, State.LastGrid, State.LastSide)
-	end
-end)
+    if isMoveListClearedToRow1() and (endGameLock.active or lockedOrientation ~= nil or trackedMaxPly > 0) then
+        unlockRound("movelist_cleared_row1")
+        scheduleScan(0.05)
+        return
+    end
 
-autoChip.MouseButton1Click:Connect(function()
-	playClick()
-	State.AutoMove = not State.AutoMove
-	autoChip.Text = State.AutoMove and "Auto:ON" or "Auto:OFF"
-	autoChip.BackgroundColor3 = State.AutoMove and THEME.WarnOn or THEME.Chip
-end)
+    if newMaxPly < trackedMaxPly and newMaxPly <= 1 then
+        unlockRound("ply_rewound_to_" .. tostring(newMaxPly))
+    end
 
-fenChip.MouseButton1Click:Connect(function()
-	playClick()
-	local clip = getClipboardFn()
-	if clip and State.LastFen then
-		pcall(clip, State.LastFen)
-		fenChip.Text = "Copied!"
-		task.delay(1.1, function()
-			if fenChip and fenChip.Parent then fenChip.Text = "FEN" end
-		end)
-	end
-end)
+    if newMaxPly == trackedMaxPly then
+        syncEndLockWithGameState()
+        return
+    end
 
-discordBtn.MouseButton1Click:Connect(function()
-	playClick()
-	local clip = getClipboardFn()
-	if clip then
-		pcall(clip, CONFIG.DiscordUrl)
-		discordBtn.Text = "Copied!"
-		task.delay(1.2, function()
-			if discordBtn and discordBtn.Parent then discordBtn.Text = "Discord" end
-		end)
-	end
-end)
+    trackedMaxPly = newMaxPly
+    lastPlyObserved = newMaxPly
+    lastPlyChangeAt = os.clock()
+    moveWaitSeq = moveWaitSeq + 1
+    local waitToken = moveWaitSeq
+    moveAnimBlockUntil = os.clock() + MOVE_ANIM_WAIT
+    pendingSearch = nil
+    bumpStateVersion(true)
+    hideCurrentMove()
 
-minBtn.MouseButton1Click:Connect(function()
-	playClick()
-	State.Minimized = not State.Minimized
-	minBtn.Text = State.Minimized and "+" or "-"
-	TweenService:Create(mainCard, TweenInfo.new(0.16), {
-		Size = State.Minimized and UDim2.fromOffset(368, 44) or UDim2.fromOffset(368, 224),
-	}):Play()
-end)
+    if syncEndLockWithGameState() then
+        return
+    end
 
-closeBtn.MouseButton1Click:Connect(function()
-	playClick()
-	clearOverlay()
-	screenGui:Destroy()
-end)
+    local side = selectedSide(currentOrientation)
+    if not isOurTurn(side, newMaxPly) then
+        syncThinkingOverlay(side, newMaxPly, nil)
+    end
 
--- Public API exposed on global table for your board scanner hook
-local API = {}
-
-function API.SetBoardOverlay(frame)
-	boardOverlay = frame
+    task.spawn(function()
+        task.wait(MOVE_ANIM_WAIT)
+        if waitToken ~= moveWaitSeq then return end
+        if syncEndLockWithGameState() then
+            return
+        end
+        local fresh = recheckBoardState("post_move")
+        if fresh then
+            syncThinkingOverlay(fresh.side, fresh.maxPly, fresh.stateKey)
+        end
+        processBoardScan(true)
+    end)
 end
 
-function API.SetEnabled(flag)
-	State.Enabled = flag == true
-	syncToggle()
+local function hookMoveList(moveList)
+    for _, conn in ipairs(moveListConns) do
+        conn:Disconnect()
+    end
+    table.clear(moveListConns)
+
+    if not moveList then return end
+    trackedMaxPly = getMaxPly()
+    table.insert(moveListConns, moveList.ChildAdded:Connect(onMoveListMutated))
+    table.insert(moveListConns, moveList.ChildRemoved:Connect(onMoveListMutated))
+    table.insert(moveListConns, moveList.DescendantAdded:Connect(onMoveListMutated))
+    table.insert(moveListConns, moveList.DescendantRemoved:Connect(onMoveListMutated))
 end
 
-function API.OnBoardUpdate(grid, sideToMove, squareClickFn, meta)
-	if not State.Enabled or State.Busy or not grid then return end
-	meta = meta or {}
-	local fen = buildFen(grid, sideToMove, meta.castling, meta.ep, meta.halfmove, meta.fullmove)
-	if fen == State.LastFen then return end
-
-	local req = getHttpRequestFn()
-	if not req then
-		statusLbl.Text = "No executor HTTP function found"
-		return
-	end
-
-	State.LastFen = fen
-	State.LastGrid = grid
-	State.LastSide = sideToMove or "w"
-	State.Busy = true
-	State.MoveSeq += 1
-	local seq = State.MoveSeq
-	local depth = CONFIG.DepthSteps[State.DepthIndex]
-
-	task.spawn(function()
-		local t0 = os.clock()
-		local ok, res = pcall(function()
-			return req({
-				Url = CONFIG.EndpointUrl,
-				Method = "POST",
-				Headers = { ["Content-Type"] = "application/json" },
-				Body = HttpService:JSONEncode({ fen = fen, depth = depth, multipv = CONFIG.MultiPV }),
-			})
-		end)
-		local ms = (os.clock() - t0) * 1000
-
-		if ok and res and res.Body and seq == State.MoveSeq and State.Enabled then
-			local decOk, payload = pcall(function()
-				return HttpService:JSONDecode(res.Body)
-			end)
-			if decOk and type(payload) == "table" then
-				State.LastPayload = payload
-				local swing = checkSwing(State.LastEval, payload.eval)
-				State.LastEval = payload.eval or State.LastEval
-				local lines = renderPayload(payload, grid, sideToMove)
-				pulseAlert(swing, ms, fen)
-
-				local best = lines[1] and lines[1].bestmove
-				if State.AutoMove and best and type(squareClickFn) == "function" then
-					task.wait(math.random() * (CONFIG.MaxDelay - CONFIG.MinDelay) + CONFIG.MinDelay)
-					if seq == State.MoveSeq and State.Enabled and State.AutoMove then
-						squareClickFn(best:sub(1, 2))
-						task.wait(0.08)
-						squareClickFn(best:sub(3, 4))
-					end
-				end
-			end
-		elseif not ok then
-			statusLbl.Text = "Bridge offline (check 127.0.0.1:8765)"
-		end
-		State.Busy = false
-	end)
+local function hookGameStrip()
+    local label = getGameStripLabel()
+    if not label or not label:IsA("TextLabel") then return end
+    if gameStripConn then gameStripConn:Disconnect() end
+    gameStripConn = label:GetPropertyChangedSignal("Text"):Connect(function()
+        if not syncEndLockWithGameState() then
+            scheduleScan(0.05)
+        end
+    end)
+    syncEndLockWithGameState()
 end
 
-getgenv().KerrHubRoChess = API
-print("[KERR HUB × Gemini] RoChess! UI mounted.")
+task.spawn(function()
+    hookGameStrip()
+    local moveList = getMoveListFolder()
+    if not moveList then
+        local rightCard = root:FindFirstChild("RightCard")
+        local moves = rightCard and rightCard:FindFirstChild("Moves")
+        if moves then
+            moveList = moves:WaitForChild("MoveList", 30)
+        end
+    end
+    hookMoveList(moveList)
+    renderFromSearchData(currentOrientation)
+end)
+
+log("Started; CUSTOM_RULES=" .. tostring(CUSTOM_RULES))
+scheduleScan()
+
+task.spawn(function()
+    while true do
+        task.wait(FALLBACK_POLL_INTERVAL)
+        hookGameStrip()
+        ensureOverlay()
+        if syncEndLockWithGameState() then
+            continue
+        end
+        if thinkingBackdrop.Visible and not searchWorkerRunning and not pendingSearch
+            and (os.clock() - thinkingShownAt) > MAX_THINKING_WATCHDOG then
+            warnLog("Thinking watchdog triggered; forcing recalc")
+            setThinkingForState(false, nil)
+            forceRecalculate("thinking_watchdog")
+        end
+        renderFromSearchData(currentOrientation)
+        processBoardScan(false)
+    end
+end)
