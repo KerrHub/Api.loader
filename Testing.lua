@@ -1,10 +1,29 @@
 local HttpService = game:GetService("HttpService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
+local CoreGui = game:GetService("CoreGui")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
 
 local LocalPlayer = Players.LocalPlayer
+
+local CONFIG = {
+	Title = "KERR HUB × Gemini",
+	SubTitle = "RoChess! Analyzer & Overlay",
+	DiscordUrl = "https://discord.gg/QxRKp9wNeE",
+	EndpointUrl = "http://127.0.0.1:8765/analyze",
+	MultiPV = 3,
+	DepthSteps = { 12, 16, 20 },
+	DefaultDepthIndex = 1,
+	MinDelay = 0.35,
+	MaxDelay = 1.15,
+	BlunderThresholdCp = 150,
+	RequireRoChessName = false, -- set true to only auto-run inside RoChess!
+	ClickSoundId = "", -- optional rbxassetid://...
+	EnableSnow = true,
+}
 
 local FILES_LIST = { "a", "b", "c", "d", "e", "f", "g", "h" }
 local FILES_MAP = { a = 1, b = 2, c = 3, d = 4, e = 5, f = 6, g = 7, h = 8 }
@@ -28,8 +47,9 @@ local LINE_STYLES = {
 }
 
 local THEME = {
-	CardBg = Color3.fromRGB(22, 25, 33),
-	PanelBg = Color3.fromRGB(16, 19, 26),
+	Bg = Color3.fromRGB(18, 21, 29),
+	Panel = Color3.fromRGB(13, 15, 21),
+	Header = Color3.fromRGB(24, 29, 40),
 	Border = Color3.fromRGB(63, 72, 92),
 	TrackOff = Color3.fromRGB(45, 50, 62),
 	TrackOn = Color3.fromRGB(59, 130, 246),
@@ -37,50 +57,59 @@ local THEME = {
 	Knob = Color3.fromRGB(248, 250, 252),
 	Text = Color3.fromRGB(241, 245, 249),
 	SubText = Color3.fromRGB(148, 163, 184),
-	ChipBg = Color3.fromRGB(36, 44, 62),
-	DiscordUrl = "https://discord.gg/QxRKp9wNeE",
+	Chip = Color3.fromRGB(35, 43, 61),
 }
 
-local DEPTH_STEPS = { 12, 16, 20 }
-
-local RoChessHub = {
+local State = {
 	Enabled = false,
 	AutoMove = false,
 	ShowGhostPV = true,
 	FlipBoard = false,
-	DepthIndex = 1,
-	MultiPV = 3,
-	MinDelay = 0.35,
-	MaxDelay = 1.15,
-	BlunderThresholdCp = 150,
-	EndpointUrl = "http://127.0.0.1:8765/analyze",
+	Minimized = false,
+	DepthIndex = CONFIG.DefaultDepthIndex,
 	LastFen = nil,
 	LastEval = "cp:0",
 	LastPayload = nil,
-	LastMoveSeq = 0,
+	LastGrid = nil,
+	LastSide = "w",
+	MoveSeq = 0,
 	Busy = false,
-	LineFrames = {},
-	ThreatFrames = {},
+	OverlayFrames = {},
 }
 
 local function getHttpRequestFn()
-	local req = (type(request) == "function" and request)
-		or (type(http_request) == "function" and http_request)
-		or (type(syn) == "table" and type(syn.request) == "function" and syn.request)
-	return req
+	if type(request) == "function" then return request end
+	if type(http_request) == "function" then return http_request end
+	if type(syn) == "table" and type(syn.request) == "function" then return syn.request end
+	return nil
 end
 
 local function getClipboardFn()
-	return (type(setclipboard) == "function" and setclipboard)
-		or (type(toclipboard) == "function" and toclipboard)
+	if type(setclipboard) == "function" then return setclipboard end
+	if type(toclipboard) == "function" then return toclipboard end
+	return nil
 end
 
-local function playClick(soundId)
-	if not soundId or soundId == "" then
-		return
-	end
+local function getGuiParent()
+	local ok, h = pcall(function()
+		return gethui and gethui()
+	end)
+	if ok and h then return h end
+
+	local coreOk = pcall(function()
+		local probe = Instance.new("Folder")
+		probe.Parent = CoreGui
+		probe:Destroy()
+	end)
+	if coreOk then return CoreGui end
+
+	return LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local function playClick()
+	if CONFIG.ClickSoundId == "" then return end
 	local s = Instance.new("Sound")
-	s.SoundId = soundId
+	s.SoundId = CONFIG.ClickSoundId
 	s.Volume = 0.35
 	s.Parent = SoundService
 	s:Play()
@@ -89,7 +118,7 @@ local function playClick(soundId)
 	end)
 end
 
-function RoChessHub.IsRoChess()
+local function isRoChess()
 	local ok, info = pcall(function()
 		return MarketplaceService:GetProductInfoAsync(game.PlaceId)
 	end)
@@ -97,33 +126,38 @@ function RoChessHub.IsRoChess()
 	return string.find(name, "rochess", 1, true) ~= nil
 end
 
+if CONFIG.RequireRoChessName and not isRoChess() then
+	return
+end
+
+-- Remove previous instance on re-execute
+local parentGui = getGuiParent()
+local existing = parentGui:FindFirstChild("KerrHub_RoChess_Gemini")
+if existing then
+	existing:Destroy()
+end
+
+-- Chess helpers
 local function parseSquare(sq)
-	if type(sq) ~= "string" or #sq < 2 then
-		return nil
-	end
+	if type(sq) ~= "string" or #sq < 2 then return nil end
 	local fileIdx = FILES_MAP[string.sub(string.lower(sq), 1, 1)]
 	local rankNum = tonumber(string.sub(sq, 2, 2))
-	if not fileIdx or not rankNum or rankNum < 1 or rankNum > 8 then
-		return nil
-	end
+	if not fileIdx or not rankNum or rankNum < 1 or rankNum > 8 then return nil end
 	return fileIdx, rankNum
 end
 
-function RoChessHub.SquareToNormalized(sq, flipBoard)
-	local fileIdx, rankNum = parseSquare(sq)
-	if not fileIdx then
-		return nil
-	end
-	local col = flipBoard and (9 - fileIdx) or fileIdx
-	local row = flipBoard and rankNum or (9 - rankNum)
+local function squareToNorm(sq, flip)
+	local f, r = parseSquare(sq)
+	if not f then return nil end
+	local col = flip and (9 - f) or f
+	local row = flip and r or (9 - r)
 	return (col - 0.5) / 8, (row - 0.5) / 8
 end
 
-function RoChessHub.GridToPlacement(grid)
+local function gridToPlacement(grid)
 	local ranks = {}
 	for r = 8, 1, -1 do
-		local empty = 0
-		local rowStr = ""
+		local empty, rowStr = 0, ""
 		for f = 1, 8 do
 			local p = grid[r] and grid[r][f]
 			if not p or p == "" or p == "." then
@@ -136,20 +170,17 @@ function RoChessHub.GridToPlacement(grid)
 				rowStr ..= p
 			end
 		end
-		if empty > 0 then
-			rowStr ..= tostring(empty)
-		end
+		if empty > 0 then rowStr ..= tostring(empty) end
 		table.insert(ranks, rowStr)
 	end
 	return table.concat(ranks, "/")
 end
 
-function RoChessHub.BuildFen(grid, sideToMove, castling, ep, halfmove, fullmove)
-	local placement = RoChessHub.GridToPlacement(grid)
+local function buildFen(grid, side, castling, ep, halfmove, fullmove)
 	return string.format(
 		"%s %s %s %s %d %d",
-		placement,
-		sideToMove or "w",
+		gridToPlacement(grid),
+		side or "w",
 		castling or "-",
 		ep or "-",
 		halfmove or 0,
@@ -157,73 +188,63 @@ function RoChessHub.BuildFen(grid, sideToMove, castling, ep, halfmove, fullmove)
 	)
 end
 
-function RoChessHub.DetectOpening(fen)
-	if type(fen) ~= "string" then
-		return "Custom Position"
-	end
-	local placement = fen:match("^(%S+)")
-	return (placement and OPENINGS[placement]) or "Live Middlegame / Theory"
+local function detectOpening(fen)
+	local placement = type(fen) == "string" and fen:match("^(%S+)")
+	return (placement and OPENINGS[placement]) or "Live Middlegame"
 end
 
-function RoChessHub.ParseEvalNumber(evalStr)
-	if type(evalStr) ~= "string" then
-		return 0
-	end
+local function parseEval(evalStr)
+	if type(evalStr) ~= "string" then return 0 end
 	local mate = evalStr:match("^mate:([%-]?%d+)")
 	if mate then
-		local n = tonumber(mate) or 0
-		return (n >= 0 and 10000 or -10000)
+		return (tonumber(mate) or 0) >= 0 and 10000 or -10000
 	end
 	local cp = evalStr:match("^cp:([%-]?%d+)")
 	return cp and (tonumber(cp) or 0) or 0
 end
 
-function RoChessHub.CheckSwing(prevEval, currEval, thresholdCp)
-	thresholdCp = thresholdCp or RoChessHub.BlunderThresholdCp
-	local delta = RoChessHub.ParseEvalNumber(currEval) - RoChessHub.ParseEvalNumber(prevEval)
-	if delta <= -thresholdCp then
-		return "BLUNDER_DROP", delta
-	elseif delta >= thresholdCp then
-		return "TACTICAL_GAIN", delta
-	end
-	return "STEADY", delta
+local function checkSwing(prevEval, currEval)
+	local delta = parseEval(currEval) - parseEval(prevEval)
+	if delta <= -CONFIG.BlunderThresholdCp then return "BLUNDER_DROP" end
+	if delta >= CONFIG.BlunderThresholdCp then return "TACTICAL_GAIN" end
+	return "STEADY"
 end
 
-function RoChessHub.FindHangingPieces(grid, sideToMove)
-	local hanging = {}
-	local isWhiteTurn = (sideToMove == "w")
+local function findHanging(grid, side)
+	local out = {}
+	if not grid then return out end
+	local whiteTurn = (side == "w")
 	for r = 1, 8 do
 		for f = 1, 8 do
 			local p = grid[r] and grid[r][f]
 			if p and p ~= "." and p ~= "" then
-				local isWhitePiece = (p == string.upper(p))
-				if isWhitePiece == isWhiteTurn and (PIECE_VALUES[p] or 0) >= 3 then
-					local sq = FILES_LIST[f] .. tostring(r)
-					table.insert(hanging, { piece = p, square = sq, rank = r, file = f })
+				local isWhite = (p == string.upper(p))
+				if isWhite == whiteTurn and (PIECE_VALUES[p] or 0) >= 3 then
+					table.insert(out, { square = FILES_LIST[f] .. tostring(r), piece = p })
 				end
 			end
 		end
 	end
-	return hanging
+	return out
 end
 
-function RoChessHub.ClearOverlay(container)
-	for _, frame in ipairs(RoChessHub.LineFrames) do
-		if frame and frame.Parent then
-			frame:Destroy()
-		end
-	end
-	table.clear(RoChessHub.LineFrames)
+-- Build UI
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "KerrHub_RoChess_Gemini"
+screenGui.ResetOnSpawn = false
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = parentGui
 
-	for _, frame in ipairs(RoChessHub.ThreatFrames) do
-		if frame and frame.Parent then
-			frame:Destroy()
-		end
-	end
-	table.clear(RoChessHub.ThreatFrames)
+-- Optional board overlay (attach to your 8x8 board Frame via API.SetBoardOverlay)
+local boardOverlay = nil
 
-	if container then
-		for _, child in ipairs(container:GetChildren()) do
+local function clearOverlay()
+	for _, obj in ipairs(State.OverlayFrames) do
+		if obj and obj.Parent then obj:Destroy() end
+	end
+	table.clear(State.OverlayFrames)
+	if boardOverlay then
+		for _, child in ipairs(boardOverlay:GetChildren()) do
 			if child:IsA("Frame") and (child.Name:match("^MultiPVLine_") or child.Name:match("^ThreatTile_")) then
 				child:Destroy()
 			end
@@ -231,30 +252,25 @@ function RoChessHub.ClearOverlay(container)
 	end
 end
 
-local function createSegment(container, x1, y1, x2, y2, style, zIndex, name)
-	local absSize = container.AbsoluteSize
-	local p1 = Vector2.new(x1 * absSize.X, y1 * absSize.Y)
-	local p2 = Vector2.new(x2 * absSize.X, y2 * absSize.Y)
-	local delta = p2 - p1
-	if delta.Magnitude < 2 then
-		return
-	end
+local function addSegment(container, x1, y1, x2, y2, style, zIdx, name)
+	local sz = container.AbsoluteSize
+	local p1 = Vector2.new(x1 * sz.X, y1 * sz.Y)
+	local p2 = Vector2.new(x2 * sz.X, y2 * sz.Y)
+	local d = p2 - p1
+	if d.Magnitude < 2 then return end
 
 	local seg = Instance.new("Frame")
 	seg.Name = name
 	seg.AnchorPoint = Vector2.new(0.5, 0.5)
 	seg.Position = UDim2.fromOffset((p1.X + p2.X) * 0.5, (p1.Y + p2.Y) * 0.5)
-	seg.Size = UDim2.fromOffset(delta.Magnitude, style.Thickness)
-	seg.Rotation = math.deg(math.atan2(delta.Y, delta.X))
+	seg.Size = UDim2.fromOffset(d.Magnitude, style.Thickness)
+	seg.Rotation = math.deg(math.atan2(d.Y, d.X))
 	seg.BackgroundColor3 = style.Color
 	seg.BackgroundTransparency = style.Transparency
 	seg.BorderSizePixel = 0
-	seg.ZIndex = zIndex
+	seg.ZIndex = zIdx
 	seg.Parent = container
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(1, 0)
-	corner.Parent = seg
+	Instance.new("UICorner", seg).CornerRadius = UDim.new(1, 0)
 
 	local tip = Instance.new("Frame")
 	tip.Name = "Tip"
@@ -264,402 +280,498 @@ local function createSegment(container, x1, y1, x2, y2, style, zIndex, name)
 	tip.BackgroundColor3 = style.Color
 	tip.BackgroundTransparency = style.Transparency
 	tip.BorderSizePixel = 0
-	tip.ZIndex = zIndex + 1
+	tip.ZIndex = zIdx + 1
 	tip.Parent = container
+	Instance.new("UICorner", tip).CornerRadius = UDim.new(1, 0)
 
-	local tipCorner = Instance.new("UICorner")
-	tipCorner.CornerRadius = UDim.new(1, 0)
-	tipCorner.Parent = tip
-
-	table.insert(RoChessHub.LineFrames, seg)
-	table.insert(RoChessHub.LineFrames, tip)
+	table.insert(State.OverlayFrames, seg)
+	table.insert(State.OverlayFrames, tip)
 end
 
-function RoChessHub.RenderThreats(container, grid, sideToMove)
-	if not container or not grid then
-		return
+local mainCard = Instance.new("Frame")
+mainCard.Name = "MainCard"
+mainCard.AnchorPoint = Vector2.new(0.5, 0.5)
+mainCard.Position = UDim2.fromScale(0.5, 0.5)
+mainCard.Size = UDim2.fromOffset(368, 224)
+mainCard.BackgroundColor3 = THEME.Bg
+mainCard.BorderSizePixel = 0
+mainCard.ClipsDescendants = true
+mainCard.Parent = screenGui
+Instance.new("UICorner", mainCard).CornerRadius = UDim.new(0, 14)
+
+local cardStroke = Instance.new("UIStroke")
+cardStroke.Color = THEME.Border
+cardStroke.Thickness = 1.2
+cardStroke.Transparency = 0.25
+cardStroke.Parent = mainCard
+
+-- Snowfall layer
+if CONFIG.EnableSnow then
+	local snowLayer = Instance.new("Frame")
+	snowLayer.Name = "SnowLayer"
+	snowLayer.Size = UDim2.fromScale(1, 1)
+	snowLayer.BackgroundTransparency = 1
+	snowLayer.ZIndex = 1
+	snowLayer.Parent = mainCard
+
+	local flakes = {}
+	for i = 1, 14 do
+		local f = Instance.new("Frame")
+		f.Size = UDim2.fromOffset(3, 3)
+		f.Position = UDim2.fromScale(math.random(), math.random())
+		f.BackgroundColor3 = Color3.fromRGB(226, 232, 240)
+		f.BackgroundTransparency = 0.72
+		f.BorderSizePixel = 0
+		f.ZIndex = 1
+		f.Parent = snowLayer
+		Instance.new("UICorner", f).CornerRadius = UDim.new(1, 0)
+		table.insert(flakes, { frame = f, speed = 0.06 + math.random() * 0.08, drift = (math.random() - 0.5) * 0.03 })
 	end
-	local hanging = RoChessHub.FindHangingPieces(grid, sideToMove)
-	local absSize = container.AbsoluteSize
-	local cellW = absSize.X / 8
-	local cellH = absSize.Y / 8
 
-	for i, item in ipairs(hanging) do
-		local nx, ny = RoChessHub.SquareToNormalized(item.square, RoChessHub.FlipBoard)
-		if nx and ny then
-			local box = Instance.new("Frame")
-			box.Name = "ThreatTile_" .. i
-			box.AnchorPoint = Vector2.new(0.5, 0.5)
-			box.Position = UDim2.fromOffset(nx * absSize.X, ny * absSize.Y)
-			box.Size = UDim2.fromOffset(cellW * 0.88, cellH * 0.88)
-			box.BackgroundTransparency = 1
-			box.ZIndex = 6
-			box.Parent = container
-
-			local stroke = Instance.new("UIStroke")
-			stroke.Color = Color3.fromRGB(244, 63, 94)
-			stroke.Thickness = 2
-			stroke.Transparency = 0.25
-			stroke.Parent = box
-
-			table.insert(RoChessHub.ThreatFrames, box)
+	RunService.RenderStepped:Connect(function(dt)
+		if State.Minimized then return end
+		for _, fl in ipairs(flakes) do
+			local p = fl.frame.Position
+			local ny = p.Y.Scale + fl.speed * dt
+			local nx = p.X.Scale + fl.drift * dt
+			if ny > 1.02 then ny = -0.04; nx = math.random() end
+			if nx < 0 then nx = 1 elseif nx > 1 then nx = 0 end
+			fl.frame.Position = UDim2.fromScale(nx, ny)
 		end
-	end
+	end)
 end
 
-local function normalizeTopLines(payload)
-	local lines = {}
-	if type(payload) == "table" and type(payload.lines) == "table" then
-		for i = 1, math.min(#payload.lines, RoChessHub.MultiPV) do
-			local entry = payload.lines[i]
-			if type(entry) == "table" then
-				local pv = type(entry.pv) == "table" and entry.pv or {}
-				local move = entry.bestmove or pv[1]
-				if move then
-					table.insert(lines, {
-						rank = i,
-						bestmove = move,
-						eval = entry.eval or "0",
-						pv = pv,
-					})
-				end
+-- Header (draggable)
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, 0, 0, 44)
+header.BackgroundColor3 = THEME.Header
+header.BorderSizePixel = 0
+header.ZIndex = 4
+header.Parent = mainCard
+
+local titleLbl = Instance.new("TextLabel")
+titleLbl.Position = UDim2.fromOffset(14, 4)
+titleLbl.Size = UDim2.new(1, -170, 0, 20)
+titleLbl.BackgroundTransparency = 1
+titleLbl.Text = CONFIG.Title
+titleLbl.TextColor3 = THEME.Text
+titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+titleLbl.Font = Enum.Font.GothamBold
+titleLbl.TextSize = 14
+titleLbl.ZIndex = 5
+titleLbl.Parent = header
+
+local subLbl = Instance.new("TextLabel")
+subLbl.Position = UDim2.fromOffset(14, 23)
+subLbl.Size = UDim2.new(1, -170, 0, 16)
+subLbl.BackgroundTransparency = 1
+subLbl.Text = CONFIG.SubTitle
+subLbl.TextColor3 = THEME.SubText
+subLbl.TextXAlignment = Enum.TextXAlignment.Left
+subLbl.Font = Enum.Font.Gotham
+titleLbl.TextSize = 14
+subLbl.TextSize = 11
+subLbl.ZIndex = 5
+subLbl.Parent = header
+
+local discordBtn = Instance.new("TextButton")
+discordBtn.Position = UDim2.new(1, -142, 0.5, -13)
+discordBtn.Size = UDim2.fromOffset(72, 26)
+discordBtn.BackgroundColor3 = THEME.Chip
+discordBtn.Text = "Discord"
+discordBtn.TextColor3 = Color3.fromRGB(147, 197, 253)
+discordBtn.Font = Enum.Font.GothamBold
+discordBtn.TextSize = 11
+discordBtn.ZIndex = 5
+discordBtn.Parent = header
+Instance.new("UICorner", discordBtn).CornerRadius = UDim.new(1, 0)
+
+local minBtn = Instance.new("TextButton")
+minBtn.Position = UDim2.new(1, -62, 0.5, -13)
+minBtn.Size = UDim2.fromOffset(26, 26)
+minBtn.BackgroundColor3 = THEME.Chip
+minBtn.Text = "-"
+minBtn.TextColor3 = THEME.Text
+minBtn.Font = Enum.Font.GothamBold
+minBtn.TextSize = 14
+minBtn.ZIndex = 5
+minBtn.Parent = header
+Instance.new("UICorner", minBtn).CornerRadius = UDim.new(1, 0)
+
+local closeBtn = Instance.new("TextButton")
+closeBtn.Position = UDim2.new(1, -32, 0.5, -13)
+closeBtn.Size = UDim2.fromOffset(26, 26)
+closeBtn.BackgroundColor3 = Color3.fromRGB(127, 29, 29)
+closeBtn.Text = "X"
+closeBtn.TextColor3 = THEME.Text
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 12
+closeBtn.ZIndex = 5
+closeBtn.Parent = header
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(1, 0)
+
+-- Drag logic
+do
+	local dragging, dragStart, startPos = false, nil, nil
+	header.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = mainCard.Position
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local d = input.Position - dragStart
+			mainCard.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+end
+
+-- Body
+local body = Instance.new("Frame")
+body.Name = "Body"
+body.Position = UDim2.fromOffset(0, 44)
+body.Size = UDim2.new(1, 0, 1, -44)
+body.BackgroundTransparency = 1
+body.ZIndex = 3
+body.Parent = mainCard
+
+local enableLbl = Instance.new("TextLabel")
+enableLbl.Position = UDim2.fromOffset(14, 12)
+enableLbl.Size = UDim2.new(1, -100, 0, 20)
+enableLbl.BackgroundTransparency = 1
+enableLbl.Text = "Gemini Overlay Toggle"
+enableLbl.TextColor3 = THEME.Text
+enableLbl.TextXAlignment = Enum.TextXAlignment.Left
+enableLbl.Font = Enum.Font.GothamBold
+enableLbl.TextSize = 13
+enableLbl.ZIndex = 4
+enableLbl.Parent = body
+
+local track = Instance.new("TextButton")
+track.AnchorPoint = Vector2.new(1, 0)
+track.Position = UDim2.new(1, -14, 0, 8)
+track.Size = UDim2.fromOffset(56, 30)
+track.BackgroundColor3 = THEME.TrackOff
+track.Text = ""
+track.AutoButtonColor = false
+track.ZIndex = 4
+track.Parent = body
+Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+
+local knob = Instance.new("Frame")
+knob.AnchorPoint = Vector2.new(0, 0.5)
+knob.Position = UDim2.new(0, 4, 0.5, 0)
+knob.Size = UDim2.fromOffset(22, 22)
+knob.BackgroundColor3 = THEME.Knob
+knob.ZIndex = 5
+knob.Parent = track
+Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+
+local statusLbl = Instance.new("TextLabel")
+statusLbl.Position = UDim2.fromOffset(14, 34)
+statusLbl.Size = UDim2.new(1, -85, 0, 18)
+statusLbl.BackgroundTransparency = 1
+statusLbl.Text = "Paused • Bridge 127.0.0.1:8765"
+statusLbl.TextColor3 = THEME.SubText
+statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+statusLbl.Font = Enum.Font.Gotham
+statusLbl.TextSize = 11
+statusLbl.ZIndex = 4
+statusLbl.Parent = body
+
+local pvBox = Instance.new("TextLabel")
+pvBox.Position = UDim2.fromOffset(14, 58)
+pvBox.Size = UDim2.new(1, -28, 0, 56)
+pvBox.BackgroundColor3 = THEME.Panel
+pvBox.Text = "Top-3 lines & eval will render here once board updates are fed."
+pvBox.TextColor3 = THEME.Text
+pvBox.TextWrapped = true
+pvBox.TextXAlignment = Enum.TextXAlignment.Left
+pvBox.TextYAlignment = Enum.TextYAlignment.Top
+pvBox.Font = Enum.Font.Code
+pvBox.TextSize = 11
+pvBox.ZIndex = 4
+pvBox.Parent = body
+Instance.new("UICorner", pvBox).CornerRadius = UDim.new(0, 8)
+local pvPad = Instance.new("UIPadding")
+pvPad.PaddingLeft = UDim.new(0, 8)
+pvPad.PaddingRight = UDim.new(0, 8)
+pvPad.PaddingTop = UDim.new(0, 6)
+pvPad.Parent = pvBox
+
+local function makeChip(text, x, w)
+	local b = Instance.new("TextButton")
+	b.Position = UDim2.new(0, x, 1, -42)
+	b.Size = UDim2.fromOffset(w, 28)
+	b.BackgroundColor3 = THEME.Chip
+	b.Text = text
+	b.TextColor3 = THEME.Text
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 11
+	b.ZIndex = 4
+	b.Parent = body
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
+	return b
+end
+
+local depthChip = makeChip("D:" .. CONFIG.DepthSteps[State.DepthIndex], 14, 58)
+local flipChip = makeChip("W", 78, 42)
+local ghostChip = makeChip("PV:ON", 126, 62)
+local autoChip = makeChip("Auto:OFF", 194, 78)
+local fenChip = makeChip("FEN", 278, 76)
+
+local function renderPayload(payload, grid, side)
+	clearOverlay()
+	if not boardOverlay or type(payload) ~= "table" then return {} end
+
+	if grid and side then
+		local sz = boardOverlay.AbsoluteSize
+		for i, item in ipairs(findHanging(grid, side)) do
+			local nx, ny = squareToNorm(item.square, State.FlipBoard)
+			if nx and ny then
+				local tile = Instance.new("Frame")
+				tile.Name = "ThreatTile_" .. i
+				tile.AnchorPoint = Vector2.new(0.5, 0.5)
+				tile.Position = UDim2.fromOffset(nx * sz.X, ny * sz.Y)
+				tile.Size = UDim2.fromOffset(sz.X / 8 * 0.88, sz.Y / 8 * 0.88)
+				tile.BackgroundTransparency = 1
+				tile.ZIndex = 6
+				tile.Parent = boardOverlay
+				local st = Instance.new("UIStroke")
+				st.Color = Color3.fromRGB(244, 63, 94)
+				st.Thickness = 2
+				st.Transparency = 0.25
+				st.Parent = tile
+				table.insert(State.OverlayFrames, tile)
 			end
 		end
 	end
-	if #lines == 0 and type(payload) == "table" and payload.bestmove then
-		table.insert(lines, {
-			rank = 1,
-			bestmove = payload.bestmove,
-			eval = payload.eval or "0",
-			pv = { payload.bestmove },
-		})
-	end
-	return lines
-end
 
-function RoChessHub.RenderOverlay(container, payload, grid, sideToMove, summaryLabel)
-	if not container then
-		return {}
+	local lines = {}
+	if type(payload.lines) == "table" then
+		for i = 1, math.min(#payload.lines, CONFIG.MultiPV) do
+			local e = payload.lines[i]
+			local pv = type(e.pv) == "table" and e.pv or {}
+			local mv = e.bestmove or pv[1]
+			if mv then table.insert(lines, { rank = i, bestmove = mv, eval = e.eval or "0", pv = pv }) end
+		end
+	elseif payload.bestmove then
+		table.insert(lines, { rank = 1, bestmove = payload.bestmove, eval = payload.eval or "0", pv = { payload.bestmove } })
 	end
-	RoChessHub.ClearOverlay(container)
-	RoChessHub.RenderThreats(container, grid, sideToMove)
 
-	local lines = normalizeTopLines(payload)
 	for idx = #lines, 1, -1 do
-		local line = lines[idx]
-		local style = LINE_STYLES[line.rank] or LINE_STYLES[3]
-		local move = line.bestmove
-		local x1, y1 = RoChessHub.SquareToNormalized(move:sub(1, 2), RoChessHub.FlipBoard)
-		local x2, y2 = RoChessHub.SquareToNormalized(move:sub(3, 4), RoChessHub.FlipBoard)
+		local ln = lines[idx]
+		local st = LINE_STYLES[ln.rank] or LINE_STYLES[3]
+		local x1, y1 = squareToNorm(ln.bestmove:sub(1, 2), State.FlipBoard)
+		local x2, y2 = squareToNorm(ln.bestmove:sub(3, 4), State.FlipBoard)
 		if x1 and x2 then
-			createSegment(container, x1, y1, x2, y2, style, 10 + (4 - line.rank) * 3, "MultiPVLine_" .. line.rank)
+			addSegment(boardOverlay, x1, y1, x2, y2, st, 10 + (4 - ln.rank) * 3, "MultiPVLine_" .. ln.rank)
 		end
 	end
 
-	if RoChessHub.ShowGhostPV and lines[1] and type(lines[1].pv) == "table" then
+	if State.ShowGhostPV and lines[1] and type(lines[1].pv) == "table" then
 		for i = 2, math.min(#lines[1].pv, 3) do
 			local uci = lines[1].pv[i]
-			local x1, y1 = RoChessHub.SquareToNormalized(uci:sub(1, 2), RoChessHub.FlipBoard)
-			local x2, y2 = RoChessHub.SquareToNormalized(uci:sub(3, 4), RoChessHub.FlipBoard)
+			local x1, y1 = squareToNorm(uci:sub(1, 2), State.FlipBoard)
+			local x2, y2 = squareToNorm(uci:sub(3, 4), State.FlipBoard)
 			if x1 and x2 then
-				createSegment(
-					container,
-					x1,
-					y1,
-					x2,
-					y2,
-					{ Color = Color3.fromRGB(192, 132, 252), Thickness = 2, Transparency = 0.62 },
-					8,
-					"MultiPVLine_Ghost_" .. i
-				)
+				addSegment(boardOverlay, x1, y1, x2, y2, { Color = Color3.fromRGB(192, 132, 252), Thickness = 2, Transparency = 0.62 }, 8, "MultiPVLine_Ghost_" .. i)
 			end
 		end
 	end
 
-	if summaryLabel then
-		local parts = {}
-		for _, line in ipairs(lines) do
-			local pvPreview = (#line.pv > 0) and table.concat(line.pv, " ", 1, math.min(#line.pv, 3)) or line.bestmove
-			table.insert(parts, string.format("#%d %s (%s)", line.rank, pvPreview, tostring(line.eval)))
-		end
-		summaryLabel.Text = (#parts > 0) and table.concat(parts, "  |  ") or "No lines"
+	local parts = {}
+	for _, ln in ipairs(lines) do
+		local seq = (#ln.pv > 0) and table.concat(ln.pv, " ", 1, math.min(#ln.pv, 3)) or ln.bestmove
+		table.insert(parts, string.format("#%d %s (%s)", ln.rank, seq, tostring(ln.eval)))
 	end
-
+	pvBox.Text = (#parts > 0) and table.concat(parts, "\n") or "No legal lines returned."
 	return lines
 end
 
-function RoChessHub.PulseStroke(stroke, statusLabel, kind, latencyMs, opening)
-	if not stroke then
-		return
-	end
-	local color = THEME.TrackOn
-	local tag = "GEMINI READY"
-	if kind == "BLUNDER_DROP" then
-		color = Color3.fromRGB(239, 68, 68)
-		tag = "EVAL DROP ALERT"
-	elseif kind == "TACTICAL_GAIN" then
-		color = Color3.fromRGB(34, 197, 94)
-		tag = "ADVANTAGE SPIKE"
-	end
-
-	stroke.Color = color
-	if statusLabel then
-		statusLabel.Text = string.format("%s • %d ms • %s", tag, math.floor(latencyMs or 0), opening or "Live")
-	end
-
-	TweenService:Create(stroke, TweenInfo.new(0.25), { Thickness = 2.2 }):Play()
+local function pulseAlert(kind, ms, fen)
+	local col = THEME.TrackOn
+	local tag = "READY"
+	if kind == "BLUNDER_DROP" then col = THEME.WarnOn; tag = "EVAL DROP"
+	elseif kind == "TACTICAL_GAIN" then col = Color3.fromRGB(34, 197, 94); tag = "SPIKE" end
+	cardStroke.Color = col
+	statusLbl.Text = string.format("%s • %d ms • %s", tag, math.floor(ms or 0), detectOpening(fen))
+	TweenService:Create(cardStroke, TweenInfo.new(0.25), { Thickness = 2.2 }):Play()
 	task.delay(0.6, function()
-		if stroke and stroke.Parent then
-			TweenService:Create(stroke, TweenInfo.new(0.4), { Thickness = 1 }):Play()
+		if cardStroke and cardStroke.Parent then
+			TweenService:Create(cardStroke, TweenInfo.new(0.4), { Thickness = 1.2 }):Play()
 		end
 	end)
 end
 
-function RoChessHub.Mount(parent, opts)
-	opts = opts or {}
-	local boardOverlay = opts.BoardOverlay
-	local squareClickFn = opts.SquareClickFn
-	local clickSoundId = opts.ClickSoundId
-	local httpRequestFn = opts.HttpRequestFn or getHttpRequestFn()
-	local clipboardFn = opts.ClipboardFn or getClipboardFn()
+local function syncToggle()
+	TweenService:Create(knob, TweenInfo.new(0.15), { Position = UDim2.new(0, State.Enabled and 30 or 4, 0.5, 0) }):Play()
+	TweenService:Create(track, TweenInfo.new(0.15), { BackgroundColor3 = State.Enabled and THEME.TrackOn or THEME.TrackOff }):Play()
+	if not State.Enabled then
+		clearOverlay()
+		State.LastFen = nil
+		statusLbl.Text = "Paused • Bridge 127.0.0.1:8765"
+	else
+		statusLbl.Text = "Armed • Waiting for board FEN"
+	end
+end
 
-	local card = Instance.new("Frame")
-	card.Name = "KerrHubGeminiCard"
-	card.Size = opts.Size or UDim2.new(1, 0, 0, 148)
-	card.BackgroundColor3 = THEME.CardBg
-	card.BorderSizePixel = 0
-	card.Parent = parent
+track.MouseButton1Click:Connect(function()
+	playClick()
+	State.Enabled = not State.Enabled
+	syncToggle()
+end)
 
-	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 12)
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = THEME.Border
-	stroke.Thickness = 1
-	stroke.Transparency = 0.35
-	stroke.Parent = card
+depthChip.MouseButton1Click:Connect(function()
+	playClick()
+	State.DepthIndex = (State.DepthIndex % #CONFIG.DepthSteps) + 1
+	depthChip.Text = "D:" .. tostring(CONFIG.DepthSteps[State.DepthIndex])
+	State.LastFen = nil
+end)
 
-	local title = Instance.new("TextLabel")
-	title.Position = UDim2.fromOffset(14, 10)
-	title.Size = UDim2.new(1, -180, 0, 22)
-	title.BackgroundTransparency = 1
-	title.Text = "KERR HUB × Gemini"
-	title.TextColor3 = THEME.Text
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.Font = Enum.Font.GothamBold
-	title.TextSize = 15
-	title.Parent = card
+flipChip.MouseButton1Click:Connect(function()
+	playClick()
+	State.FlipBoard = not State.FlipBoard
+	flipChip.Text = State.FlipBoard and "B" or "W"
+	if State.LastPayload then
+		renderPayload(State.LastPayload, State.LastGrid, State.LastSide)
+	end
+end)
 
-	local discordBtn = Instance.new("TextButton")
-	discordBtn.Position = UDim2.new(1, -162, 0, 10)
-	discordBtn.Size = UDim2.fromOffset(82, 24)
-	discordBtn.BackgroundColor3 = THEME.ChipBg
-	discordBtn.Text = "Discord"
-	discordBtn.TextColor3 = Color3.fromRGB(147, 197, 253)
-	discordBtn.Font = Enum.Font.GothamBold
-	discordBtn.TextSize = 11
-	discordBtn.Parent = card
-	Instance.new("UICorner", discordBtn).CornerRadius = UDim.new(1, 0)
+ghostChip.MouseButton1Click:Connect(function()
+	playClick()
+	State.ShowGhostPV = not State.ShowGhostPV
+	ghostChip.Text = State.ShowGhostPV and "PV:ON" or "PV:OFF"
+	if State.LastPayload then
+		renderPayload(State.LastPayload, State.LastGrid, State.LastSide)
+	end
+end)
 
-	discordBtn.MouseButton1Click:Connect(function()
-		playClick(clickSoundId)
-		if clipboardFn then
-			pcall(clipboardFn, THEME.DiscordUrl)
-			discordBtn.Text = "Copied!"
-			task.delay(1.2, function()
-				if discordBtn and discordBtn.Parent then
-					discordBtn.Text = "Discord"
-				end
-			end)
-		end
-	end)
+autoChip.MouseButton1Click:Connect(function()
+	playClick()
+	State.AutoMove = not State.AutoMove
+	autoChip.Text = State.AutoMove and "Auto:ON" or "Auto:OFF"
+	autoChip.BackgroundColor3 = State.AutoMove and THEME.WarnOn or THEME.Chip
+end)
 
-	local track = Instance.new("TextButton")
-	track.AnchorPoint = Vector2.new(1, 0)
-	track.Position = UDim2.new(1, -14, 0, 8)
-	track.Size = UDim2.fromOffset(56, 30)
-	track.BackgroundColor3 = THEME.TrackOff
-	track.Text = ""
-	track.AutoButtonColor = false
-	track.Parent = card
-	Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+fenChip.MouseButton1Click:Connect(function()
+	playClick()
+	local clip = getClipboardFn()
+	if clip and State.LastFen then
+		pcall(clip, State.LastFen)
+		fenChip.Text = "Copied!"
+		task.delay(1.1, function()
+			if fenChip and fenChip.Parent then fenChip.Text = "FEN" end
+		end)
+	end
+end)
 
-	local knob = Instance.new("Frame")
-	knob.AnchorPoint = Vector2.new(0, 0.5)
-	knob.Position = UDim2.new(0, 4, 0.5, 0)
-	knob.Size = UDim2.fromOffset(22, 22)
-	knob.BackgroundColor3 = THEME.Knob
-	knob.Parent = track
-	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+discordBtn.MouseButton1Click:Connect(function()
+	playClick()
+	local clip = getClipboardFn()
+	if clip then
+		pcall(clip, CONFIG.DiscordUrl)
+		discordBtn.Text = "Copied!"
+		task.delay(1.2, function()
+			if discordBtn and discordBtn.Parent then discordBtn.Text = "Discord" end
+		end)
+	end
+end)
 
-	local statusLabel = Instance.new("TextLabel")
-	statusLabel.Position = UDim2.fromOffset(14, 34)
-	statusLabel.Size = UDim2.new(1, -28, 0, 18)
-	statusLabel.BackgroundTransparency = 1
-	statusLabel.Text = "Idle • Bridge 127.0.0.1:8765"
-	statusLabel.TextColor3 = THEME.SubText
-	statusLabel.TextXAlignment = Enum.TextXAlignment.Left
-	statusLabel.Font = Enum.Font.Gotham
-	statusLabel.TextSize = 12
-	statusLabel.Parent = card
+minBtn.MouseButton1Click:Connect(function()
+	playClick()
+	State.Minimized = not State.Minimized
+	minBtn.Text = State.Minimized and "+" or "-"
+	TweenService:Create(mainCard, TweenInfo.new(0.16), {
+		Size = State.Minimized and UDim2.fromOffset(368, 44) or UDim2.fromOffset(368, 224),
+	}):Play()
+end)
 
-	local summaryLabel = Instance.new("TextLabel")
-	summaryLabel.Position = UDim2.fromOffset(14, 54)
-	summaryLabel.Size = UDim2.new(1, -28, 0, 34)
-	summaryLabel.BackgroundColor3 = THEME.PanelBg
-	summaryLabel.Text = "Top-3 lines will appear here"
-	summaryLabel.TextColor3 = THEME.Text
-	summaryLabel.TextWrapped = true
-	summaryLabel.TextXAlignment = Enum.TextXAlignment.Left
-	summaryLabel.Font = Enum.Font.Code
-	summaryLabel.TextSize = 11
-	summaryLabel.Parent = card
-	Instance.new("UICorner", summaryLabel).CornerRadius = UDim.new(0, 8)
+closeBtn.MouseButton1Click:Connect(function()
+	playClick()
+	clearOverlay()
+	screenGui:Destroy()
+end)
 
-	local function makeChip(text, xOffset, width)
-		local btn = Instance.new("TextButton")
-		btn.Position = UDim2.new(0, xOffset, 1, -40)
-		btn.Size = UDim2.fromOffset(width, 28)
-		btn.BackgroundColor3 = THEME.ChipBg
-		btn.Text = text
-		btn.TextColor3 = THEME.Text
-		btn.Font = Enum.Font.GothamBold
-		btn.TextSize = 11
-		btn.Parent = card
-		Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-		return btn
+-- Public API exposed on global table for your board scanner hook
+local API = {}
+
+function API.SetBoardOverlay(frame)
+	boardOverlay = frame
+end
+
+function API.SetEnabled(flag)
+	State.Enabled = flag == true
+	syncToggle()
+end
+
+function API.OnBoardUpdate(grid, sideToMove, squareClickFn, meta)
+	if not State.Enabled or State.Busy or not grid then return end
+	meta = meta or {}
+	local fen = buildFen(grid, sideToMove, meta.castling, meta.ep, meta.halfmove, meta.fullmove)
+	if fen == State.LastFen then return end
+
+	local req = getHttpRequestFn()
+	if not req then
+		statusLbl.Text = "No executor HTTP function found"
+		return
 	end
 
-	local depthChip = makeChip("Depth: 12", 14, 76)
-	local flipChip = makeChip("Flip: W", 96, 68)
-	local autoChip = makeChip("Auto: OFF", 170, 78)
-	local fenChip = makeChip("Copy FEN", 254, 76)
+	State.LastFen = fen
+	State.LastGrid = grid
+	State.LastSide = sideToMove or "w"
+	State.Busy = true
+	State.MoveSeq += 1
+	local seq = State.MoveSeq
+	local depth = CONFIG.DepthSteps[State.DepthIndex]
 
-	local function syncToggle()
-		local targetPos = UDim2.new(0, RoChessHub.Enabled and 30 or 4, 0.5, 0)
-		local targetCol = RoChessHub.Enabled and THEME.TrackOn or THEME.TrackOff
-		TweenService:Create(knob, TweenInfo.new(0.15), { Position = targetPos }):Play()
-		TweenService:Create(track, TweenInfo.new(0.15), { BackgroundColor3 = targetCol }):Play()
-		if not RoChessHub.Enabled then
-			RoChessHub.ClearOverlay(boardOverlay)
-			RoChessHub.LastFen = nil
-			statusLabel.Text = "Paused"
-		end
-	end
+	task.spawn(function()
+		local t0 = os.clock()
+		local ok, res = pcall(function()
+			return req({
+				Url = CONFIG.EndpointUrl,
+				Method = "POST",
+				Headers = { ["Content-Type"] = "application/json" },
+				Body = HttpService:JSONEncode({ fen = fen, depth = depth, multipv = CONFIG.MultiPV }),
+			})
+		end)
+		local ms = (os.clock() - t0) * 1000
 
-	track.MouseButton1Click:Connect(function()
-		playClick(clickSoundId)
-		RoChessHub.Enabled = not RoChessHub.Enabled
-		syncToggle()
-	end)
-
-	depthChip.MouseButton1Click:Connect(function()
-		playClick(clickSoundId)
-		RoChessHub.DepthIndex = (RoChessHub.DepthIndex % #DEPTH_STEPS) + 1
-		depthChip.Text = "Depth: " .. tostring(DEPTH_STEPS[RoChessHub.DepthIndex])
-		RoChessHub.LastFen = nil
-	end)
-
-	flipChip.MouseButton1Click:Connect(function()
-		playClick(clickSoundId)
-		RoChessHub.FlipBoard = not RoChessHub.FlipBoard
-		flipChip.Text = RoChessHub.FlipBoard and "Flip: B" or "Flip: W"
-		if RoChessHub.LastPayload and boardOverlay then
-			RoChessHub.RenderOverlay(boardOverlay, RoChessHub.LastPayload, nil, nil, summaryLabel)
-		end
-	end)
-
-	autoChip.MouseButton1Click:Connect(function()
-		playClick(clickSoundId)
-		RoChessHub.AutoMove = not RoChessHub.AutoMove
-		autoChip.Text = RoChessHub.AutoMove and "Auto: ON" or "Auto: OFF"
-		autoChip.BackgroundColor3 = RoChessHub.AutoMove and THEME.WarnOn or THEME.ChipBg
-	end)
-
-	fenChip.MouseButton1Click:Connect(function()
-		playClick(clickSoundId)
-		if clipboardFn and RoChessHub.LastFen then
-			pcall(clipboardFn, RoChessHub.LastFen)
-			fenChip.Text = "FEN Copied"
-			task.delay(1.2, function()
-				if fenChip and fenChip.Parent then
-					fenChip.Text = "Copy FEN"
-				end
+		if ok and res and res.Body and seq == State.MoveSeq and State.Enabled then
+			local decOk, payload = pcall(function()
+				return HttpService:JSONDecode(res.Body)
 			end)
-		end
-	end)
+			if decOk and type(payload) == "table" then
+				State.LastPayload = payload
+				local swing = checkSwing(State.LastEval, payload.eval)
+				State.LastEval = payload.eval or State.LastEval
+				local lines = renderPayload(payload, grid, sideToMove)
+				pulseAlert(swing, ms, fen)
 
-	local function onBoardUpdate(grid, sideToMove, meta)
-		if not RoChessHub.Enabled or RoChessHub.Busy or not grid then
-			return
-		end
-		meta = meta or {}
-		local fen = RoChessHub.BuildFen(grid, sideToMove, meta.castling, meta.ep, meta.halfmove, meta.fullmove)
-		if fen == RoChessHub.LastFen then
-			return
-		end
-		if not httpRequestFn then
-			statusLabel.Text = "Missing executor HTTP function"
-			return
-		end
-
-		RoChessHub.LastFen = fen
-		RoChessHub.Busy = true
-		RoChessHub.LastMoveSeq += 1
-		local seq = RoChessHub.LastMoveSeq
-		local depth = DEPTH_STEPS[RoChessHub.DepthIndex]
-		local opening = RoChessHub.DetectOpening(fen)
-
-		task.spawn(function()
-			local t0 = os.clock()
-			local ok, res = pcall(function()
-				return httpRequestFn({
-					Url = RoChessHub.EndpointUrl,
-					Method = "POST",
-					Headers = { ["Content-Type"] = "application/json" },
-					Body = HttpService:JSONEncode({
-						fen = fen,
-						depth = depth,
-						multipv = RoChessHub.MultiPV,
-					}),
-				})
-			end)
-			local latencyMs = (os.clock() - t0) * 1000
-
-			if ok and res and res.Body and seq == RoChessHub.LastMoveSeq and RoChessHub.Enabled then
-				local decodedOk, payload = pcall(function()
-					return HttpService:JSONDecode(res.Body)
-				end)
-				if decodedOk and type(payload) == "table" then
-					RoChessHub.LastPayload = payload
-					local swingKind = RoChessHub.CheckSwing(RoChessHub.LastEval, payload.eval)
-					RoChessHub.LastEval = payload.eval or RoChessHub.LastEval
-
-					local lines = RoChessHub.RenderOverlay(boardOverlay, payload, grid, sideToMove, summaryLabel)
-					RoChessHub.PulseStroke(stroke, statusLabel, swingKind, latencyMs, opening)
-
-					local best = lines[1] and lines[1].bestmove
-					if RoChessHub.AutoMove and best and type(squareClickFn) == "function" then
-						task.wait(math.random() * (RoChessHub.MaxDelay - RoChessHub.MinDelay) + RoChessHub.MinDelay)
-						if seq == RoChessHub.LastMoveSeq and RoChessHub.Enabled and RoChessHub.AutoMove then
-							squareClickFn(best:sub(1, 2))
-							task.wait(0.08)
-							squareClickFn(best:sub(3, 4))
-						end
+				local best = lines[1] and lines[1].bestmove
+				if State.AutoMove and best and type(squareClickFn) == "function" then
+					task.wait(math.random() * (CONFIG.MaxDelay - CONFIG.MinDelay) + CONFIG.MinDelay)
+					if seq == State.MoveSeq and State.Enabled and State.AutoMove then
+						squareClickFn(best:sub(1, 2))
+						task.wait(0.08)
+						squareClickFn(best:sub(3, 4))
 					end
 				end
 			end
-
-			RoChessHub.Busy = false
-		end)
-	end
-
-	return {
-		Card = card,
-		OnBoardUpdate = onBoardUpdate,
-		SetEnabled = function(state)
-			RoChessHub.Enabled = state == true
-			syncToggle()
-		end,
-	}
+		elseif not ok then
+			statusLbl.Text = "Bridge offline (check 127.0.0.1:8765)"
+		end
+		State.Busy = false
+	end)
 end
 
-return RoChessHub
+getgenv().KerrHubRoChess = API
+print("[KERR HUB × Gemini] RoChess! UI mounted.")
